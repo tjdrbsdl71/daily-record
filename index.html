@@ -1653,8 +1653,12 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
   if (byId('entry-shared-meal').checked) draft.sharedMeal = true;
   if (categoryWasChosen) draft.categoryManual = true;
   const spokenDay = kstStamp(startedAt).day;
-  if (recordTimeField.value) draft.time = recordTimeField.value;
-  if (fromVoice && memoClock(rawSpeech)) draft.time = memoClock(rawSpeech);
+  const parsedInputTime = memoClock(fromVoice ? rawSpeech : draft.memo);
+  if (recordTimeField.value) {
+    draft.time = recordTimeField.value;
+    if (!fromVoice && !previousId) draft.timeManual = true;
+  }
+  if ((fromVoice || !previousId && !draft.time) && parsedInputTime) draft.time = parsedInputTime;
   const activityText = fromVoice && rawSpeech ? rawSpeech : draft.memo;
   if (!previousId && activityText) {
     draft.date = speechDate(cleanSpokenRecord(activityText), draft.date, spokenDay).day;
@@ -1761,6 +1765,21 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
         const index = records.findIndex(record => record.id === previousId);
         if (index === -1) throw new Error('다른 탭에서 삭제된 기록입니다. 내용을 새 기록으로 저장하려면 복사해 주세요.');
         const original = records[index];
+        const changedMemo = draft.memo !== original.memo;
+        const changedPicker = recordTimeField.value !== (original.time ?? '');
+        if (changedPicker && draft.time) draft.timeManual = true;
+        if (!changedPicker && changedMemo) {
+          const parsed = memoClock(draft.memo);
+          if (parsed && parsed !== memoClock(original.memo)) {
+            draft.time = parsed;
+            draft.timeManual = false;
+          }
+        }
+        if (changedMemo && draft.date === original.date) {
+          const parsed = speechDate(cleanSpokenRecord(draft.memo), draft.date, spokenDay);
+          if (parsed.text !== cleanSpokenRecord(draft.memo) &&
+              speechDate(cleanSpokenRecord(original.memo), original.date, spokenDay).day !== parsed.day) draft.date = parsed.day;
+        }
         withWorkoutCalories(draft, records, original);
         const updated = {...original, ...draft};
         delete updated.automaticBreakfast;
@@ -1778,7 +1797,10 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
         if (!draft.foodPhotoHash) delete updated.foodPhotoHash;
         if (!draft.referenceOnly) delete updated.referenceOnly;
         if (!draft.sharedMeal) delete updated.sharedMeal;
-        if (!draft.time) delete updated.time;
+        if (!draft.time) {
+          delete updated.time;
+          delete updated.timeManual;
+        }
         if (!draft.categoryManual) delete updated.categoryManual;
         records[index] = updated;
       } else {
@@ -6050,17 +6072,32 @@ function updateEditorSave() {
   save.disabled = editorSaving || foodPhotoBusy || !hasRecord || Boolean(editingId && editorSnapshot() === editorBaseline);
 }
 
+const spokenHours = new Map([
+  ['한', 1], ['두', 2], ['세', 3], ['네', 4], ['다섯', 5], ['여섯', 6],
+  ['일곱', 7], ['여덟', 8], ['아홉', 9], ['열', 10], ['열한', 11], ['열두', 12],
+]);
+
+const diaryClockPattern = /(^|[^가-힣\d])(?:(오전|오후|아침|저녁|밤|새벽)\s*)?(?:(\d{1,2}):([0-5]\d)(?!\d)|(\d{1,2}|열\s*[한두]|다섯|여섯|일곱|여덟|아홉|[한두세네열]|십[일이]?|[일이삼사오육칠팔구])\s*시(?!간)(?:\s*(반|\d{1,2}\s*분|[영공일이삼사오육칠팔구십]+\s*분))?)/gu;
+
+function diaryClock(memoText) {
+  for (const match of memoText.normalize('NFKC').matchAll(diaryClockPattern)) {
+    const [, prefix, period, digits, minutes, spoken, spokenMinutes] = match;
+    const hourText = spoken?.replace(/\s/g, '');
+    const clockHour = digits ? Number(digits) : spokenHours.get(hourText) ??
+      (/^\d+$/.test(hourText) ? Number(hourText) : parseWon(hourText));
+    const minuteText = spokenMinutes?.replace(/\s*분$/, '');
+    const minute = minutes ? Number(minutes) : minuteText === '반' ? 30 : minuteText ? parseWon(minuteText) : 0;
+    if (clockHour > 23 || minute > 59) continue;
+    const hour = !period || clockHour > 12 ? clockHour :
+      clockHour % 12 + (/오후|저녁|밤/.test(period) ? 12 : 0);
+    const time = String(hour).padStart(2, '0') + ':' + String(minute).padStart(2, '0');
+    return {time, start: match.index + prefix.length, end: match.index + match[0].length};
+  }
+  return null;
+}
+
 function memoClock(memoText) {
-  const clock = /(?:^|[^\d])(?:(오전|오후|아침|저녁|밤)\s*)?([01]?\d|2[0-3]):([0-5]\d)(?!\d)/u.exec(memoText);
-  const spoken = clock ? null :
-    /(?:^|[^\d])(?:(오전|오후|아침|저녁|밤)\s*)?([01]?\d|2[0-3])\s*시(?!간)(?:\s*(반|[0-5]?\d\s*분))?/u.exec(memoText);
-  const match = clock || spoken;
-  if (!match) return '';
-  const statedHour = Number(match[2]);
-  const hour = !match[1] || statedHour > 12 ? statedHour :
-    statedHour % 12 + (/오후|저녁|밤/.test(match[1]) ? 12 : 0);
-  const minute = match[3] === '반' ? '30' : (match[3]?.match(/\d+/)?.[0] ?? '0').padStart(2, '0');
-  return String(hour).padStart(2, '0') + ':' + minute;
+  return diaryClock(memoText)?.time ?? '';
 }
 
 function normalizedClock(value) {
@@ -6072,7 +6109,7 @@ function activityClock(record) {
   const entered = normalizedClock(record.time);
   const spoken = memoClock(record.memo);
   // Early voice records sometimes stored an hour without the spoken half-hour.
-  if (record.voiceOriginal && entered.endsWith(':00') && spoken === entered.slice(0, 3) + '30' &&
+  if (!record.timeManual && record.voiceOriginal && entered.endsWith(':00') && spoken === entered.slice(0, 3) + '30' &&
       /\d\s*시\s*반/.test(record.memo)) return spoken;
   return entered || normalizedClock(record.golf?.start) ||
     normalizedClock(record.hula?.start) || normalizedClock(record.vehicle?.times?.[0]) ||
@@ -6899,12 +6936,13 @@ function mealSlot(text) {
 function mealSlotDetails(record, legacy = false) {
   const memo = record.memo.normalize('NFKC').trim();
   if (record.referenceOnly || record.sharedMeal || plannedMeal(record) || /먹을\s*(?:거|것)|먹어야/.test(memo)) return null;
-  const slot = mealSlot(memo);
-  if (!slot) return null;
-  const skipped = /안\s*먹|못\s*먹|먹지\s*않|거름|걸렀|생략/.test(memo);
   const withoutDate = speechDate(memo, record.date || todayDate(), record.date).text;
-  const withoutClock = withoutDate.replace(/^(?:오전|오후)?\s*(?:\d{1,2}:\d{2}|\d{1,2}\s*시(?:\s*반|\s*\d{1,2}\s*분)?)(?:에)?\s+/u, '');
-  const description = withoutClock.replace(/^(?:방금|지금)\s+/u, '').trim();
+  const body = withoutDate.replace(/^(?:방금|지금)\s+/u, '').trim();
+  const clock = diaryClock(body);
+  const description = clock?.start === 0 ? body.slice(clock.end).replace(/^에?\s*/u, '').trim() : body;
+  const slot = mealSlot(description);
+  if (!slot) return null;
+  const skipped = /안\s*먹|못\s*먹|먹지\s*않|거름|걸렀|생략/.test(description);
   const brief = !record.foodItems?.length && (
     !legacy && /^기본\s*(?:아침|점심|저녁|조식|중식|석식)\s*(?:식사|밥)?(?:\s*(?:먹었(?:어(?:요)?|습니다|다)?|먹음|완료))?[.!?。！？]*$/u.test(description) ||
     /^(?:아침|점심|저녁|조식|중식|석식)\s*(?:기본(?:\s*(?:식사|밥))?|식사)[.!?。！？]*$/u.test(description) ||
@@ -7619,8 +7657,8 @@ function plannedDiaryAppointment(record, savedDay) {
   const end = plannedScheduleEnd(memo, when.day, savedDay);
   const ruralWork = /시골/.test(memo) && /일하[기러로]|작업|농사/.test(memo);
   if (!(explicitDiaryPlan(memo) || explicit || concise || upcomingTrip || end && ruralWork || plannedMeal(record) || record.category === '일정')) return null;
-  const title = when.text
-    .replace(/^(?:오전|오후|아침|저녁|밤)?\s*(?:[01]?\d|2[0-3])(?::[0-5]\d|시(?:\s*(?:반|[0-5]?\d\s*분))?)(?:에)?\s*/u, '')
+  const clock = diaryClock(when.text);
+  const title = (clock?.start === 0 ? when.text.slice(clock.end).replace(/^에?\s*/u, '') : when.text)
     .replace(/\s*(?:갈\s*(?:예정|거(?:야|예요)?)|가야\s*해|가기로\s*(?:했어|했다)?|예정(?:입니다|이야)?|할\s*예정)[.!?。！？]*$/u, '')
     .replace(/\s*(?:일정(?:을)?\s*(?:등록|추가)(?:해(?:줘|주세요|요)?|해\s*줘|해\s*주세요)?|있어(?:요)?|있습니다|할\s*(?:거야|거예요|것이야))[.!?。！？]*$/u, '')
     .replace(/일하로(?=\s*가)/g, '일하러')
