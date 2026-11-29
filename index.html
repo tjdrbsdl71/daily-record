@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-11-29-record-repair">
+<meta name="app-revision" content="2026-11-29-explicit-times">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -1639,10 +1639,9 @@ function renderRecordArticle(record, amounts) {
   if (record.memo) article.append(content);
   const entered = recordSavedStamp(record);
   const actual = recordClockLabel(record);
-  const fallback = normalizedClock(record.defaultActivityTime);
   cardLines(article, [
     '발생 시각 ' + (record.date || '날짜 미확인') + ' · ' +
-      (actual ? actual + ' KST' : fallback ? fallback + ' KST (입력 시각 기준)' : '시각 미확인'),
+      (actual ? actual + ' KST' : '시각 미확인'),
     '입력 시각 ' + (entered ? entered.day + ' ' + entered.time + ' KST' : '날짜·시각 미확인'),
   ]);
   const energy = displayedRecordEnergy(record);
@@ -6085,8 +6084,11 @@ function prepareSpeechRecords(draft, raw, spokenDay, selectedTime) {
   const source = raw.trim();
   const clauses = source.split(/\s+(?:그리고|그다음에|그다음)\s+|(?<=[.!?。！？])\s+|[,，]\s+(?=담배|걷기|수영|팔굽혀펴기|뒤꿈치|실내자전거|스크린골프|병원)/u).filter(Boolean);
   const firstDay = speechDate(cleanSpokenRecord(source), draft.date, spokenDay).day;
-  const prepare = clause => ({...speechActivity(clause, firstDay, spokenDay),
-    time: memoClock(clause) || selectedTime, voiceOriginal: source});
+  const prepare = clause => {
+    const time = memoClock(clause);
+    return {...speechActivity(clause, firstDay, spokenDay),
+      time: time || selectedTime, ...(!time && selectedTime ? {timeManual: true} : {}), voiceOriginal: source};
+  };
   const activities = clauses.map(prepare);
   return activities.length > 1 && activities.every(activity => activity.category !== '기타')
     ? activities : [prepare(source)];
@@ -6141,9 +6143,18 @@ function normalizedClock(value) {
   return match ? match[1].padStart(2, '0') + ':' + match[2] : '';
 }
 
-function activityClock(record) {
+function diaryOccurrenceClock(record, spoken = memoClock(record.memo)) {
   const entered = normalizedClock(record.time);
+  if (!entered || record.timeManual) return entered;
+  // A legacy value that matches the recorded input-time fallback has no activity-time provenance.
+  if (!spoken && (entered === normalizedClock(record.defaultActivityTime) ||
+      (record.category === '일정' || record.diaryAppointment) && entered === recordSavedStamp(record)?.time)) return '';
+  return entered;
+}
+
+function activityClock(record) {
   const spoken = memoClock(record.memo);
+  const entered = diaryOccurrenceClock(record, spoken);
   // Early voice records sometimes stored an hour without the spoken half-hour.
   if (!record.timeManual && record.voiceOriginal && entered.endsWith(':00') && spoken === entered.slice(0, 3) + '30' &&
       /\d\s*시\s*반/.test(record.memo)) return spoken;
@@ -7506,7 +7517,7 @@ function displayScheduleTitle(event) {
 
 function shortScheduleTitle(event) {
   const title = displayScheduleTitle(event);
-  const labels = {'임신권 차장 저녁 회식': '임신권 회식', '시골 배추 뽑기': '배추뽑기', '더조은의원 주사 치료': '주사치료',
+  const labels = {'임신권 차장 저녁 회식': '저녁 회식', '시골 배추 뽑기': '배추뽑기', '더조은의원 주사 치료': '주사치료',
     '골사모 모임': '골사모모임', '시골 김장': '시골김장'};
   return labels[title] ?? [...(title?.replace(/\s/g, '') || scheduleKinds[event.kind].short)].slice(0, 6).join('');
 }
@@ -7561,6 +7572,15 @@ function readSchedule() {
       state.events.push({...newSchedule('personal', date), title, time: '', timePending: true});
     }
     state.decemberDinnerSeeded = true;
+    writeSchedule(state);
+  }
+  if (!state.decemberDinnerTimeReviewed) {
+    for (const event of state.events) {
+      if (event.date === '2026-12-04' && diaryAppointmentTitle(event.title || '') === '임신권차장저녁회식' && !event.timeManual) {
+        event.time = '';
+      }
+    }
+    state.decemberDinnerTimeReviewed = true;
     writeSchedule(state);
   }
   if (!state.ruralWorkNovemberGrouped) {
@@ -7635,9 +7655,8 @@ function eventDayLabel(event, day = event.date) {
   const kind = scheduleKinds[event.kind];
   if (kind.renewal) return '남구국민체육센터 1관 · ' + kind.label;
   const label = eventLabel(event, false);
-  if (day !== event.date) return label;
-  if (event.time) return event.time + ' · ' + label;
-  return event.timePending ? '시간 미정 · ' + label : label;
+  const time = normalizedClock(event.time);
+  return day === event.date && time ? time + ' · ' + label : label;
 }
 
 function eventLabel(event, includeTime = true) {
@@ -7645,11 +7664,12 @@ function eventLabel(event, includeTime = true) {
   if (kind.shift) return '자빈이 ' + kind.label;
   if (kind.facility) return '남구국민체육센터 1관 · ' + kind.label;
   const title = displayScheduleTitle(event);
+  const time = includeTime ? normalizedClock(event.time) : '';
   if (kind.renewal) return '남구국민체육센터 1관 · ' + kind.label + ' · ' +
     event.date.slice(5) + (event.end && event.end !== event.date ? ' ~ ' + event.end.slice(5) : '');
-  if (event.diarySource) return title + (includeTime && event.time ? ' · ' + event.time : '');
-  if (kind.appointment || kind.activity || event.time || event.people) return (kind.appointment || kind.activity ? kind.label + ' · ' : '') +
-    title + (includeTime && event.time ? ' · ' + event.time : '') + (event.people ? ' · ' + event.people : '');
+  if (event.diarySource) return title + (time ? ' · ' + time : '');
+  if (kind.appointment || kind.activity || time || event.people) return (kind.appointment || kind.activity ? kind.label + ' · ' : '') +
+    title + (time ? ' · ' + time : '') + (event.people ? ' · ' + event.people : '');
   return title;
 }
 
@@ -7703,7 +7723,8 @@ function plannedDiaryAppointment(record, savedDay) {
     .replace(/\s*(?:일정(?:을)?\s*(?:등록|추가)(?:해(?:줘|주세요|요)?|해\s*줘|해\s*주세요)?|있어(?:요)?|있습니다|할\s*(?:거야|거예요|것이야))[.!?。！？]*$/u, '')
     .replace(/일하로(?=\s*가)/g, '일하러')
     .trim().replace(/[.!?。！？]+$/u, '');
-  const time = normalizedClock(record.time) || memoClock(memo);
+  const spokenTime = memoClock(memo);
+  const time = record.timeManual ? normalizedClock(record.time) || spokenTime : spokenTime;
   return title && !/^(?:일정|등록|추가)$/.test(title) ? {date: when.day,
     title: diaryAppointmentTitle(title) === '시골일하기' ? '시골 일하기' : title, time,
     ...(explicitDiaryPlan(memo) && !time ? {timePending: true} : {}), ...(end ? {end} : {})} : null;
@@ -7748,7 +7769,13 @@ async function syncDiarySchedules(records) {
       const item = refreshed ?? record.diaryAppointment;
       if (item) appointments.push(item);
     }
-    return appointments.map((item, index) => ({...item, id: index ? record.id + ':appointment:' + index : record.id}));
+    return appointments.map((item, index) => {
+      const generated = normalizedClock(record.defaultActivityTime) || recordSavedStamp(record)?.time;
+      const inputDerivedTime = generated && !record.timeManual && !memoClock(text) &&
+        (generated === normalizedClock(record.defaultActivityTime) || generated === normalizedClock(record.time)) ? generated : '';
+      return {...item, time: item.time === inputDerivedTime ? '' : item.time,
+        inputDerivedTime, id: index ? record.id + ':appointment:' + index : record.id};
+    });
   });
   const condolence = existingCondolenceAppointment(records);
   if (condolence && !candidates.some(candidate => candidate.id === condolence.id)) candidates.push(condolence);
@@ -7760,6 +7787,13 @@ async function syncDiarySchedules(records) {
     for (const item of candidates) {
       if (!validScheduleDate(item.date) || typeof item.title !== 'string' || !item.title.trim()) continue;
       const title = diaryAppointmentTitle(item.title);
+      if (!item.time && item.inputDerivedTime) {
+        const event = state.events.find(event => event.diarySource === item.id && event.date === item.date);
+        if (event && !event.timeManual && normalizedClock(event.time) === item.inputDerivedTime) {
+          event.time = '';
+          dirty = added = true;
+        }
+      }
       if (sources.has(item.id)) {
         if (item.date === '2026-12-04' && title === '임신권차장저녁회식') {
           const event = state.events.find(event => event.date === item.date && diaryAppointmentTitle(event.title) === title);
@@ -7794,7 +7828,8 @@ async function syncDiarySchedules(records) {
         continue;
       }
       state.events.push({...newSchedule('personal', item.date), title: item.title,
-        time: normalizedClock(item.time), ...(item.timePending ? {timePending: true} : {}),
+        time: normalizedClock(item.time),
+        ...(item.timePending ? {timePending: true} : {}),
         ...(end ? {end} : {}), diarySource: item.id});
       added = true;
     }
@@ -8102,7 +8137,8 @@ scheduleForm.onsubmit = async event => {
         throw new Error('해당 날짜에 같은 종류의 일정이 이미 있습니다. 기존 일정을 수정해 주세요.');
       }
       if (editing) {
-        const {diarySource: source, groupedSources, timePending} = state.events[index];
+        const {diarySource: source, groupedSources, timePending, timeManual, time} = state.events[index];
+        if (entry.time && (timeManual || time !== entry.time)) entry.timeManual = true;
         if (timePending && !entry.time) entry.timePending = true;
         if (groupedSources) entry.groupedSources = groupedSources;
         const completedAt = state.events[index].completedAt;
