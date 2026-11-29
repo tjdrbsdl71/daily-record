@@ -6360,33 +6360,107 @@ function maybeWarnGolf(event) {
   alert('현재 연속 1등 2회입니다. 이번 경기에서도 1등을 하면 다음 경기부터 블루티가 적용됩니다.');
 }
 
-function completedActivities(month) {
-  const result = new Map();
-  for (const record of unifiedRecords) {
-    if (record.referenceOnly || record.diaryAppointment || !record.date.startsWith(month + '-')) continue;
-    let label = '';
-    let kind = '';
-    if (validGolf(record.golf) || record.category === '스크린골프' && !/예정|약속|예약/.test(record.memo)) {
-      label = '스크린골프';
-      kind = 'golf-plan';
-    } else if (isWorkoutRecord(record) && !/예정|약속|예약/.test(record.memo)) {
-      const type = record.fitness?.type || Object.keys(fitnessTypes).find(name => record.memo.includes(name)) || repActivity(record.memo)?.name || '운동';
-      const minutes = savedWorkoutMinutes(record);
-      label = type + (minutes ? ' ' + minutes + '분' : '');
-      kind = type === '수영' ? 'swim-plan' : '';
-    } else if (isHospital(record)) label = '병원 진료';
-    else if (validHula(record.hula)) label = '전투 훌라';
-    else if (validFarm(record.farm)) label = record.farm.kind === 'visit' ? '시골 방문' : '농사 작업';
-    if (!label) continue;
-    const items = result.get(record.date) ?? [];
-    if (!items.some(item => item.label === label)) items.push({label, kind, time: recordClock(record)});
-    result.set(record.date, items);
+function pastActivity(record) {
+  if (validGolf(record.golf)) return {label: '스크린골프', kind: 'golf-plan'};
+  if (validHula(record.hula)) return {label: '전투 훌라', kind: 'hula-plan'};
+  if (validFarm(record.farm)) {
+    if (record.farm.kind === 'visit') return {label: '시골 방문', kind: 'farm-visit'};
+    if (record.farm.done || record.farm.minutes > 0) return {label: '농사 작업', kind: 'farm-work', work: true};
+    return null;
   }
-  return result;
+  const memo = record.memo.normalize('NFKC').trim();
+  const clauses = memo.split(/\n+|(?<=[.!?。！？])\s+|\s+(?:그리고|하지만|다만)\s+/u);
+  const activities = clauses.map(clause => pastMemoActivity(record, clause.trim())).filter(Boolean);
+  return activities.find(activity => activity.kind === 'farm-visit') ?? activities[0] ?? null;
+}
+
+function pastMemoActivity(record, memo) {
+  const actual = /다녀\s*(?:왔|옴)|갔다\s*왔|갔(?:어|다|음|습니다)|방문\s*(?:했|함|완료)|참석\s*(?:했|함)|마쳤|만났|모였|(?:뽑았|들렀|열었|받았|쳤|했)(?:어|다|음|습니다)|받음|수영함/u.test(memo);
+  const pending = /못\s*(?:갔|했|받았)|안\s*(?:갔|했)|취소|(?:예약|신청)\s*(?:했|함|완료)|(?:예정|계획|하기로|가기로|갈\s*(?:거|예정))|약속(?:이|을)?\s*(?:있|잡)/u.test(memo);
+  if (pending || record.diaryAppointment && !actual) return null;
+  if (/(?:병원|의원|치과|보건소|대학병원)/.test(memo) &&
+      (actual && /진료|치료|검진|진찰|주사|방문|다녀|갔|들렀/.test(memo) ||
+       /^(?:[^\s]+\s*)?(?:병원|의원|치과|보건소)\s*(?:방문|진료|치료|검진)[.!]?$/.test(memo))) {
+    return {label: '병원 진료', kind: 'personal'};
+  }
+  const rural = /시골|밭|농장|농사/.test(memo);
+  const farmVisit = rural && /방문\s*(?:했|함|완료)|다녀|갔|들렀|도착\s*(?:했|함)/.test(memo);
+  if ((farmVisit && actual) || (rural && /^(?:시골|농장)\s*방문[.!]?$/.test(memo))) return {label: '시골 방문', kind: 'farm-visit'};
+  if ((rural || /배추|김장/.test(memo)) && actual &&
+      /수확|뽑았|김장|작업|농사|정리|일했/.test(memo)) return {label: '농사 작업', kind: 'farm-work', work: true};
+  if (screenGolfContext(memo) && actual && /게임|경기|라운드|쳤|갔|다녀/.test(memo)) {
+    return {label: '스크린골프', kind: 'golf-plan'};
+  }
+  if (record.fitness?.type === '수영' && record.fitness.minutes > 0 ||
+      /수영장/.test(memo) && actual && /방문|갔|다녀|수영했|수영함/.test(memo)) {
+    return {label: '수영장 방문', kind: 'swim-plan'};
+  }
+  const gathering = /회식|가족\s*모임|모임|결혼식|장례식|조문|문상|경조사|가족\s*(?:행사|여행|생일)|행사|기념식/.exec(memo);
+  if (gathering && (actual && /참석|갔|다녀|들렀|열었|모였|만났|조문했|식사했|회식했/.test(memo) ||
+      !record.cardUse && !record.receiptAmount && /^(?:회사\s*|가족\s*)?(?:회식|모임|조문|문상|결혼식\s*참석|장례식\s*참석)[.!]?$/.test(memo))) {
+    return {label: gathering[0], kind: 'personal'};
+  }
+  if (actual && /여행|외출|나들이|견학|박물관|미술관|공연장|전시회|공항|호텔|관광|명소/.test(memo) &&
+      /방문|갔|다녀|들렀|참석|여행했|외출했|관람/.test(memo)) {
+    return {label: /여행/.test(memo) ? '여행' : '외출·장소 방문', kind: 'personal'};
+  }
+  const destination = /[가-힣A-Za-z0-9]+(?:에|으로)\s*(?:다녀|갔|들렀)/u.test(memo);
+  if (actual && (destination || ['방문·이동', '가족'].includes(record.category) &&
+      /방문했|다녀\s*(?:왔|옴)|들렀/.test(memo)) &&
+      !/편의점|마트|주유소|출근|퇴근|담배|카드\s*결제|집에|학교에|회사에|가게에|식당에/.test(memo)) {
+    return {label: record.category === '가족' ? '가족 방문' : '장소 방문', kind: 'personal'};
+  }
+  return null;
+}
+
+function completedActivities(month) {
+  const today = todayDate();
+  const byDay = new Map();
+  for (const record of unifiedRecords) {
+    if (record.referenceOnly || record.hiddenFromLists || record.date > today || !record.date.startsWith(month + '-')) continue;
+    const activity = pastActivity(record);
+    if (!activity) continue;
+    const items = byDay.get(record.date) ?? [];
+    items.push({...activity, time: recordClock(record), records: [record]});
+    byDay.set(record.date, items);
+  }
+  for (const [date, items] of byDay) {
+    const visits = items.filter(item => item.kind === 'farm-visit');
+    const grouped = new Set();
+    for (const item of items) {
+      const record = item.records[0];
+      const parent = record.visitId && items.find(visit => visit !== item &&
+        !visit.records[0].visitId && visit.records[0].id === record.visitId);
+      if (!parent && (!item.work || record.visitId)) continue;
+      const matching = parent ? [parent] : visits.filter(visit => {
+        const source = visit.records[0];
+        const {arrive, home} = source.farm ?? {};
+        if (item.time && arrive && home) return home >= arrive && item.time >= arrive && item.time <= home;
+        return /같은\s*방문|이번\s*(?:시골\s*)?방문|시골에서/.test(record.memo) || Boolean(record.farm && source.farm);
+      });
+      if (matching.length !== 1) continue;
+      matching[0].records.push(record);
+      grouped.add(item);
+    }
+    byDay.set(date, items.filter(item => !grouped.has(item)));
+  }
+  return byDay;
 }
 
 function plannedMatch(event, item) {
-  return event.kind === item.kind && Boolean(event.time && item.time === event.time);
+  if (item.records.some(record => event.diarySource === record.id)) return true;
+  if (!event.time || item.time !== event.time || event.kind !== item.kind) return false;
+  if (event.kind.endsWith('-plan')) return true;
+  return item.records.some(record => scheduleTitleKey(record.memo) === scheduleTitleKey(event.title));
+}
+
+function pastActivityDetails(item) {
+  const details = document.createElement('details');
+  const heading = document.createElement('summary');
+  heading.append(scheduleBadge('actual', (item.time ? item.time + ' · ' : '') + item.label));
+  details.append(heading);
+  details.append(...item.records.map(record => compactRecordRow(record, false, false)));
+  return details;
 }
 
 function recordSaveMessage(record) {
@@ -7475,7 +7549,8 @@ function renderCalendar() {
   }
   for (let day = 1; day <= calendarDayCount(displayedMonth); day++) {
     const value = calendarDate(displayedMonth, day);
-    const entries = scheduledOnDay(grouped.get(value) ?? [], value);
+    const entries = scheduledOnDay(grouped.get(value) ?? [], value)
+      .filter(event => value >= today || event.completedAt);
     const actual = completed.get(value) ?? [];
     const button = scheduleButton('', () => {
       selectedDay = value;
@@ -7485,7 +7560,9 @@ function renderCalendar() {
     });
     button.className = 'calendar-day';
     button.setAttribute('aria-pressed', String(value === selectedDay));
-    const description = value + (entries.length ? ' · ' + entries.map(eventLabel).join(', ') : '');
+    const labels = [...actual.map(item => item.label), ...entries
+      .filter(event => !actual.some(item => plannedMatch(event, item))).map(eventLabel)];
+    const description = value + (labels.length ? ' · ' + labels.join(', ') : '');
     button.setAttribute('aria-label', description);
     if (value === today) button.setAttribute('aria-current', 'date');
     const number = document.createElement('span');
@@ -7494,7 +7571,7 @@ function renderCalendar() {
     button.append(number);
     for (const item of actual) button.append(scheduleBadge('actual', item.label));
     for (const event of entries) {
-      if (!event.tasks?.length && actual.some(item => plannedMatch(event, item))) continue;
+      if (actual.some(item => plannedMatch(event, item))) continue;
       const short = shortScheduleTitle(event);
       button.append(scheduleBadge(event.completedAt ? 'actual' : event.kind, short));
     }
@@ -7503,15 +7580,20 @@ function renderCalendar() {
   const list = byId('schedule-list');
   byId('schedule-day').textContent = selectedDay + (selectedDay < today ? ' · 지난 달력 일정' : selectedDay === today ? ' · 오늘 일정' : ' · 예정 일정');
   list.replaceChildren();
-  const entries = scheduledOnDay(grouped.get(selectedDay) ?? [], selectedDay);
+  const past = selectedDay < today;
   const actual = completed.get(selectedDay) ?? [];
-  if (!entries.length && !actual.length) list.textContent = '등록된 일정이 없습니다.';
-  for (const item of actual) {
-    const line = document.createElement('p');
-    line.append(scheduleBadge('actual', '완료 · ' + item.label), scheduleButton('실제 기록 보기', () => {
-      openUnifiedDetails('', selectedDay, selectedDay);
-    }));
-    list.append(line);
+  const entries = scheduledOnDay(grouped.get(selectedDay) ?? [], selectedDay)
+    .filter(event => !actual.some(item => plannedMatch(event, item)));
+  const visible = entries.filter(event => !past || event.completedAt);
+  const archived = entries.filter(event => past && !event.completedAt);
+  if (!visible.length && !actual.length) list.textContent = past ? '확인된 지난 일정이 없습니다.' : '등록된 일정이 없습니다.';
+  for (const activity of actual) list.append(pastActivityDetails(activity));
+  const olderPlans = document.createElement('details');
+  if (archived.length) {
+    const heading = document.createElement('summary');
+    heading.textContent = '완료되지 않은 과거 예정표 관리';
+    olderPlans.append(heading);
+    list.append(olderPlans);
   }
   for (const event of entries) {
     const item = document.createElement('article');
@@ -7547,7 +7629,7 @@ function renderCalendar() {
     actions.className = 'schedule-actions';
     actions.append(scheduleButton('수정', () => editSchedule(event)), scheduleButton('삭제', () => removeSchedule(event)));
     item.append(actions);
-    list.append(item);
+    (past && !event.completedAt ? olderPlans : list).append(item);
   }
 }
 
