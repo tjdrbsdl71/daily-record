@@ -1069,8 +1069,12 @@ function option(label, value = label) {
   return item;
 }
 
+function categoryLabel(category) {
+  return category === '식사' ? '식단·음식' : category;
+}
+
 function setCategories(select, names, selected) {
-  select.replaceChildren(...names.map(name => option(name || '전체 분류', name)));
+  select.replaceChildren(...names.map(name => option(categoryLabel(name) || '전체 분류', name)));
   select.value = selected;
 }
 
@@ -1332,6 +1336,12 @@ function readRecords() {
     throw new Error('저장된 기록을 읽을 수 없습니다. 브라우저의 사이트 데이터 설정이나 저장 형식을 확인해 주세요.');
   }
   const migrated = withIds(records).map(record => {
+    if (record.category === '기타' && !record.categoryManual && !record.referenceOnly &&
+        !record.golf && !record.hula && !record.cardUse && !record.vehicle && !record.farm &&
+        !record.insurance && !record.tobacco && !record.fitness && !record.receiptAmount &&
+        (record.foodItems?.length || classifyDiary(record.memo) === '식사')) {
+      return {...record, category: '식사'};
+    }
     if (!['스크린골프', '골프·훌라'].includes(record.category) || record.golf || record.hula) return record;
     // Repair only the reported entry, including ordinary spacing and amount transcription variants.
     const memo = record.memo.normalize('NFKC').replace(/[\s,，.!?。！？]/gu, '');
@@ -5442,7 +5452,7 @@ function renderUnified(records) {
   const labels = [...new Set([...categories, ...records.map(record => record.category)])];
   searchKind.replaceChildren(option('전체 종류', ''),
     ...Object.entries(unifiedTypes).map(([key, [title]]) => option(title, key)),
-    ...labels.map(title => option('분류 · ' + title, 'category:' + title)));
+    ...labels.map(title => option('분류 · ' + categoryLabel(title), 'category:' + title)));
   searchKind.value = Array.from(searchKind.options).some(item => item.value === selected) ? selected : '';
   renderUnifiedHome();
   renderUnifiedSearch();
@@ -5616,7 +5626,7 @@ const appScreens = {};
 const appMenus = {
   calendar: ['📅', '월간 일정'], finance: ['💰', '수입·지출'], fitness: ['🏃', '운동·체중'],
   health: ['🩺', '병원·보험'], golf: ['⛳', '스크린골프'], hula: ['🃏', '전투 훌라'],
-  meals: ['🍚', '식단'], gatherings: ['👥', '모임·가족'],
+  meals: ['🍚', '식단·음식'], gatherings: ['👥', '모임·가족'],
   cards: ['💳', '카드 관리'], vehicle: ['🚗', '차량·픽업'], farm: ['🌱', '시골·농사'],
   stats: ['📊', '종합 통계'], search: ['🔍', '기록 검색'], settings: ['⚙️', '환경 설정'],
   entry: ['✏️', '기록하기'],
@@ -6089,27 +6099,27 @@ function newTimedRecord(record, savedAt = new Date()) {
   return {...data, ...(activity ? {time: activity} : {}), savedAt: savedAt.toISOString()};
 }
 
+function recordInputInstant(record) {
+  return savedInstant(record.savedAt) ?? savedInstant(record.createdAt) ?? savedInstant(record.timestamp);
+}
+
 function recordSavedStamp(record) {
-  const saved = savedInstant(record.savedAt) ?? savedInstant(record.createdAt) ?? savedInstant(record.timestamp);
+  const saved = recordInputInstant(record);
   return saved ? kstStamp(saved) : null;
 }
 
 function recordDisplayStamp(record, timeOnly = false) {
-  const time = recordClockLabel(record) || recordSavedStamp(record)?.time || '';
+  const time = recordClockLabel(record);
   if (timeOnly) return time;
   const date = record.date ? record.date.slice(5).replace('-', '.') : '날짜 미확인';
   return time ? date + ' ' + time : date;
 }
 
 function recordOrder(a, b) {
-  const date = b.date.localeCompare(a.date);
-  if (date) return date;
-  const first = recordClock(a) || recordSavedStamp(a)?.time || '';
-  const second = recordClock(b) || recordSavedStamp(b)?.time || '';
-  if (first !== second) return second.localeCompare(first);
-  const saved = record => (savedInstant(record.savedAt) ?? savedInstant(record.createdAt) ??
-    savedInstant(record.timestamp))?.getTime() ?? 0;
-  return saved(b) - saved(a);
+  // Existing entries without an input timestamp retain their stored order within the day.
+  const first = recordInputInstant(a)?.getTime() ?? -Infinity;
+  const second = recordInputInstant(b)?.getTime() ?? -Infinity;
+  return first === second ? b.date.localeCompare(a.date) : first > second ? -1 : 1;
 }
 
 function compactRecordText(record) {
@@ -6384,7 +6394,7 @@ function recordSaveMessage(record) {
   const label = purchase && purchase.quantity
     ? '담배 ' + purchase.quantity + purchase.unit + ', ' + moneyText(purchase.cost)
     : compactRecordText(record).slice(0, 65);
-  const category = record.category.endsWith('기록') ? record.category : record.category + ' 기록';
+  const category = record.category.endsWith('기록') ? record.category : categoryLabel(record.category) + ' 기록';
   return '“' + label + '” 항목을 ' + (purchase ? '지출 기록' : category) + '에 저장했습니다.';
 }
 
@@ -6768,7 +6778,7 @@ function plannedMeal(record) {
 
 function mealSlot(text) {
   const memo = text.normalize('NFKC');
-  const match = /(?:^|[\s,])(?:아침|점심|저녁|조식|중식|석식)(?=\s|밥|식사|에|은|는|으로|을|를|[:：.!?。！？]|$)/u.exec(memo);
+  const match = /(?:^|[\s,])(?:아침|점심|저녁|조식|중식|석식)(?=\s|기본|밥|식사|에|은|는|으로|을|를|[:：.!?。！？]|$)/u.exec(memo);
   if (!match) return '';
   const word = match[0].trim().replace(/^,/, '');
   const tail = memo.slice(match.index + match[0].length);
@@ -6782,8 +6792,12 @@ function mealSlotDetails(record) {
   const slot = mealSlot(memo);
   if (!slot) return null;
   const skipped = /안\s*먹|못\s*먹|먹지\s*않|거름|걸렀|생략/.test(memo);
-  const brief = !record.foodItems &&
-    /^(?:(?:오늘|어제|그제|방금|지금)\s+)*(?:(?:오전|오후)?\s*(?:\d{1,2}:\d{2}|\d{1,2}\s*시(?:\s*반|\s*\d{1,2}\s*분)?)(?:에)?\s+)?(?:아침|점심|저녁|조식|중식|석식)\s*(?:밥|식사)?\s*(?:은|는|을|를)?\s*(?:먹었(?:어(?:요)?|습니다|다)?|먹음|먹어요|했(?:어(?:요)?|습니다|다)|함|완료)[.!?。！？]*$/u.test(memo);
+  const withoutDate = speechDate(memo, record.date || todayDate(), record.date).text;
+  const withoutClock = withoutDate.replace(/^(?:오전|오후)?\s*(?:\d{1,2}:\d{2}|\d{1,2}\s*시(?:\s*반|\s*\d{1,2}\s*분)?)(?:에)?\s+/u, '');
+  const description = withoutClock.replace(/^(?:방금|지금)\s+/u, '').trim();
+  const brief = !record.foodItems?.length && (
+    /^(?:아침|점심|저녁|조식|중식|석식)\s*(?:기본(?:\s*(?:식사|밥))?|식사)[.!?。！？]*$/u.test(description) ||
+    /^(?:아침|점심|저녁|조식|중식|석식)\s*(?:에\s*)?(?:기본\s*)?(?:밥|식사)?\s*(?:은|는|을|를)?\s*(?:먹었(?:어(?:요)?|습니다|다)?|먹음|먹어요|했(?:어(?:요)?|습니다|다)|함|완료)[.!?。！？]*$/u.test(description));
   return {slot, skipped, brief};
 }
 
@@ -6919,7 +6933,7 @@ function renderEnergy(records) {
     if (hasDetail) covered.add(key);
   }
   const defaultRecorded = new Set();
-  for (const record of records) {
+  for (const record of [...records].sort(recordOrder)) {
     if (!validScheduleDate(record.date)) continue;
     let {workout, foods} = energyForRecord(record);
     let alreadyCountedPlan = false;
