@@ -1467,12 +1467,10 @@ function render(records) {
 function renderRecordArticle(record, amounts) {
   const article = document.createElement('article');
   const heading = document.createElement('strong');
-  const clock = recordClockLabel(record);
-  heading.textContent = (record.date || '날짜 미확인') + (clock || recordSavedStamp(record)?.time ? ' ' + (clock || recordSavedStamp(record).time) : '') + ' · ';
-  const categoryLabel = document.createElement('span');
-  categoryLabel.textContent = record.category;
-  colorRecordValue(categoryLabel, record, amounts);
-  heading.append(categoryLabel);
+  const label = document.createElement('span');
+  label.textContent = categoryLabel(record.category);
+  colorRecordValue(label, record, amounts);
+  heading.append(label);
   const content = document.createElement('p');
   content.textContent = record.memo;
   const edit = document.createElement('button');
@@ -1601,12 +1599,14 @@ function renderRecordArticle(record, amounts) {
     cardLines(article, ['운동 시각 ' + start.time + '–' + (start.day === end.day ? '' : end.day + ' ') + end.time + ' KST']);
   }
   if (record.memo) article.append(content);
-  const saved = savedInstant(record.savedAt) ?? savedInstant(record.createdAt) ?? savedInstant(record.timestamp);
-  if (clock && record.voiceOriginal) cardLines(article, ['활동 시각 ' + clock]);
-  if (saved) {
-    const stamp = kstStamp(saved);
-    cardLines(article, ['입력 시각 ' + stamp.day + ' ' + stamp.time + ' KST']);
-  }
+  const entered = recordSavedStamp(record);
+  const actual = recordClockLabel(record);
+  const fallback = normalizedClock(record.defaultActivityTime);
+  cardLines(article, [
+    '발생 시각 ' + (record.date || '날짜 미확인') + ' · ' +
+      (actual ? actual + ' KST' : fallback ? fallback + ' KST (입력 시각 기준)' : '시각 미확인'),
+    '입력 시각 ' + (entered ? entered.day + ' ' + entered.time + ' KST' : '날짜·시각 미확인'),
+  ]);
   const energy = displayedRecordEnergy(record);
   cardLines(article, [
     ...(energy.workout ? ['운동 추가 소모 −약 ' + calorieNumber(energy.workout)] : []),
@@ -2791,12 +2791,11 @@ receiptForm.onsubmit = async event => {
       record.cardUse = value;
       delete record.receiptAmount;
     }
-    record.savedAt = new Date().toISOString();
     await withRecords(records => {
       if (record.receiptPhotoHash && records.some(item => item.receiptPhotoHash === record.receiptPhotoHash)) {
         throw new Error('같은 영수증 기록이 있습니다. 기존 기록을 확인해 주세요.');
       }
-      const updated = [record, ...records];
+      const updated = [newTimedRecord(record), ...records];
       writeRecords(updated);
       render(updated);
     });
@@ -6104,7 +6103,8 @@ function recordClockLabel(record) {
 function newTimedRecord(record, savedAt = new Date()) {
   const {time, ...data} = record;
   const activity = activityClock(record);
-  return {...data, ...(activity ? {time: activity} : {}), savedAt: savedAt.toISOString()};
+  return {...data, ...(activity ? {time: activity} : {defaultActivityTime: kstStamp(savedAt).time}),
+    savedAt: savedAt.toISOString()};
 }
 
 function recordInputInstant(record) {
@@ -6117,7 +6117,7 @@ function recordSavedStamp(record) {
 }
 
 function recordDisplayStamp(record, timeOnly = false) {
-  const time = recordClockLabel(record);
+  const time = recordClock(record) || normalizedClock(record.defaultActivityTime) || recordSavedStamp(record)?.time || '';
   if (timeOnly) return time;
   const date = record.date ? record.date.slice(5).replace('-', '.') : '날짜 미확인';
   return time ? date + ' ' + time : date;
