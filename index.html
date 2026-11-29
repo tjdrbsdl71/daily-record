@@ -1763,6 +1763,7 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
         const original = records[index];
         withWorkoutCalories(draft, records, original);
         const updated = {...original, ...draft};
+        delete updated.automaticBreakfast;
         const meal = mealSlotDetails(updated);
         if (meal?.brief && !mealSlotDetails(original, true)?.brief && !Number.isInteger(original.basicMealCalories)) {
           updated.basicMealCalories = mealDefaults()[meal.slot];
@@ -2821,7 +2822,7 @@ receiptForm.onsubmit = async event => {
 };
 
 function refresh() {
-  withRecords(render).catch(error => report(error.message, true));
+  withRecords(records => render(fillWeekdayBreakfasts(records))).catch(error => report(error.message, true));
 }
 
 filterDate.addEventListener('change', () => {
@@ -5282,7 +5283,7 @@ function renderUnifiedSearch() {
   const terms = normalizedSearch(c.keyword).split(/\s+/).filter(Boolean);
   const results = [];
   for (const record of unifiedRecords) {
-    if (record.hiddenFromLists || !dateMatches(record.date)) continue;
+    if (record.hiddenFromLists || recordEnergy.get(record.id)?.replacedBreakfast || !dateMatches(record.date)) continue;
     const flow = recordAmounts(record);
     if (c.kind.startsWith('category:') ? record.category !== c.kind.slice(9) :
         c.kind && !unifiedTypes[c.kind]?.[1](record, flow)) continue;
@@ -5799,7 +5800,7 @@ function refreshHomeDate() {
     if (followRecordToday) filterDate.value = todayDate();
     renderHomeToday();
     refresh();
-  }
+  } else if (breakfastBackfillRange()) refresh();
 }
 
 function startLayoutEntry(kind, focusText = true) {
@@ -6110,7 +6111,7 @@ function newTimedRecord(record, savedAt = new Date()) {
   const {time, ...data} = record;
   const activity = activityClock(record);
   const meal = mealSlotDetails(record);
-  const saved = {...data, ...(activity ? {time: activity} : {defaultActivityTime: kstStamp(savedAt).time}),
+  const saved = {...data, ...(activity ? {time: activity} : {}),
     savedAt: savedAt.toISOString()};
   if (meal?.brief) saved.basicMealCalories = mealDefaults()[meal.slot];
   if (record.category === '식사' && !record.foodItems) saved.mealEstimateVersion = 2;
@@ -6127,17 +6128,22 @@ function recordSavedStamp(record) {
 }
 
 function recordDisplayStamp(record, timeOnly = false) {
-  const time = recordClock(record) || normalizedClock(record.defaultActivityTime) || recordSavedStamp(record)?.time || '';
+  const time = recordClock(record);
   if (timeOnly) return time;
   const date = record.date ? record.date.slice(5).replace('-', '.') : '날짜 미확인';
   return time ? date + ' ' + time : date;
 }
 
 function recordOrder(a, b) {
-  // Existing entries without an input timestamp retain their stored order within the day.
-  const first = recordInputInstant(a)?.getTime() ?? -Infinity;
-  const second = recordInputInstant(b)?.getTime() ?? -Infinity;
-  return first === second ? b.date.localeCompare(a.date) : first > second ? -1 : 1;
+  const dateOrder = b.date.localeCompare(a.date);
+  if (dateOrder) return dateOrder;
+  const first = recordClock(a) || '99:99';
+  const second = recordClock(b) || '99:99';
+  const timeOrder = second.localeCompare(first);
+  if (timeOrder) return timeOrder;
+  const firstInput = recordInputInstant(a)?.getTime() ?? -Infinity;
+  const secondInput = recordInputInstant(b)?.getTime() ?? -Infinity;
+  return firstInput === secondInput ? 0 : firstInput > secondInput ? -1 : 1;
 }
 
 function compactRecordText(record) {
@@ -6239,7 +6245,8 @@ function compactRecordRow(record, open = false, timeOnly = false) {
 function renderCompactRecords(target, records, empty, showDates = false, limit = Infinity) {
   const expanded = new Set(Array.from(target.querySelectorAll(':scope > details[open]'), row => row.dataset.recordId));
   target.replaceChildren();
-  records = records.filter(record => !record.hiddenFromLists || (target === byId('app-hidden-records') || target === byId('home-hidden-records')));
+  records = records.filter(record => !recordEnergy.get(record.id)?.replacedBreakfast &&
+    (!record.hiddenFromLists || target === byId('app-hidden-records') || target === byId('home-hidden-records')));
   if (!records.length) {
     target.textContent = empty;
     return;
@@ -6257,7 +6264,7 @@ function renderTodayRecords() {
   if (homeRecordFollowsToday || !picker.value) picker.value = today;
   const day = picker.value;
   byId('home-record-label').textContent = day === today ? '오늘 기록' : day + ' 기록';
-  const records = unifiedRecords.filter(record => record.date === day);
+  const records = unifiedRecords.filter(record => record.date === day && !recordEnergy.get(record.id)?.replacedBreakfast);
   byId('home-record-count').textContent = records.filter(record => !record.hiddenFromLists).length + '건';
   const defaultBreakfast = byId('home-default-breakfast');
   const breakfast = energyForDay(day);
@@ -7018,12 +7025,98 @@ function renderWeightReview() {
   for (const [x, y] of coordinates) { ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill(); }
 }
 
+// Dates before rollout retain their original estimates and records.
+const weekdayBreakfastStart = '2026-11-29';
+const breakfastCursorKey = 'daily-record-weekday-breakfast-through-v1';
+const koreanHolidayCache = new Map();
+const lunarCalendar = new Intl.DateTimeFormat('en-u-ca-dangi', {
+  timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric',
+});
+const exceptionalKoreanHolidays = new Set(['2026-06-03', '2028-04-12']);
+
+function weekdayOf(day) {
+  return new Date(day + 'T12:00:00Z').getUTCDay();
+}
+
+function koreanPublicHolidays(year) {
+  if (koreanHolidayCache.has(year)) return koreanHolidayCache.get(year);
+  const holidays = new Map();
+  const add = (day, label, substitute) => {
+    const entries = holidays.get(day) ?? [];
+    entries.push({label, substitute});
+    holidays.set(day, entries);
+  };
+  for (const day of ['01-01', '06-06']) add(year + '-' + day, day, '');
+  for (const day of ['03-01', '05-01', '05-05', '07-17', '08-15', '10-03', '10-09', '12-25']) {
+    add(year + '-' + day, day, 'weekend');
+  }
+  for (const day of exceptionalKoreanHolidays) if (day.startsWith(year + '-')) add(day, '임시·선거 공휴일', '');
+  for (let day = year + '-01-01'; day <= year + '-12-31'; day = offsetDay(day, 1)) {
+    const parts = lunarCalendar.formatToParts(new Date(day + 'T12:00:00Z'));
+    const month = parts.find(part => part.type === 'month')?.value;
+    const number = Number(parts.find(part => part.type === 'day')?.value);
+    if (month === '1' && number === 1 || month === '8' && number === 15) {
+      const label = month === '1' ? '설날' : '추석';
+      for (const offset of [-1, 0, 1]) add(offsetDay(day, offset), label, 'sunday');
+    }
+    if (month === '4' && number === 8) add(day, '부처님오신날', 'weekend');
+  }
+  const result = new Set(holidays.keys());
+  for (const [day, entries] of [...holidays].sort(([a], [b]) => a.localeCompare(b))) {
+    const weekday = weekdayOf(day);
+    const overlaps = new Set(entries.map(entry => entry.label)).size > 1;
+    if (!entries.some(entry => entry.substitute &&
+        (overlaps || weekday === 0 || weekday === 6 && entry.substitute === 'weekend'))) continue;
+    let substitute = offsetDay(day, 1);
+    while (result.has(substitute) || [0, 6].includes(weekdayOf(substitute))) substitute = offsetDay(substitute, 1);
+    result.add(substitute);
+  }
+  koreanHolidayCache.set(year, result);
+  return result;
+}
+
+function breakfastBackfillRange() {
+  const now = kstStamp();
+  const last = now.time >= '07:00' ? now.day : offsetDay(now.day, -1);
+  const cursor = localStorage.getItem(breakfastCursorKey);
+  const first = validScheduleDate(cursor) && cursor >= weekdayBreakfastStart ? offsetDay(cursor, 1) : weekdayBreakfastStart;
+  return first <= last ? {first, last} : null;
+}
+
+function isLoggedMeal(record, meal) {
+  return meal.brief || meal.skipped || record.category === '식사' || Boolean(record.foodItems) ||
+    /먹었|먹음|먹어요|마셨|섭취|kcal|칼로리/i.test(record.memo) || energyForRecord(record).foods.length > 0;
+}
+
+function fillWeekdayBreakfasts(records) {
+  const range = breakfastBackfillRange();
+  if (!range || lunarCalendar.resolvedOptions().calendar !== 'dangi') return records;
+  const existing = new Set();
+  for (const record of records) {
+    if (record.date < range.first || record.date > range.last) continue;
+    const meal = mealSlotDetails(record);
+    if (record.automaticBreakfast || meal?.slot === '아침' && isLoggedMeal(record, meal)) existing.add(record.date);
+  }
+  const added = [];
+  for (let day = range.first; day <= range.last; day = offsetDay(day, 1)) {
+    if (existing.has(day) || [0, 6].includes(weekdayOf(day)) || koreanPublicHolidays(day.slice(0, 4)).has(day)) continue;
+    added.push({id: newId(), date: day, time: '07:00', category: '식사', memo: '기본 아침 식사',
+      savedAt: new Date().toISOString(), basicMealCalories: standardMealCalories, automaticBreakfast: true});
+  }
+  if (added.length) {
+    records = [...added, ...records];
+    writeRecords(records);
+  }
+  localStorage.setItem(breakfastCursorKey, range.last);
+  return records;
+}
+
 function energyForDay(day) {
   const {workout = 0, intake = 0, meals = 0} = energyDays.get(day) ?? {};
   const base = readEnergyBaseline() ?? 2000;
-  const breakfast = !energyDays.get(day)?.breakfast;
+  const breakfast = day < weekdayBreakfastStart && !energyDays.get(day)?.breakfast;
   // Preserve the previous automatic breakfast value for dates before the setting change.
-  const breakfastCalories = breakfast ? (day < '2026-11-29' ? 700 : mealDefaults()['아침']) : 0;
+  const breakfastCalories = breakfast ? 700 : 0;
   const consumed = intake + breakfastCalories;
   return {workout, intake: consumed, meals: meals + Number(breakfast), base, breakfast, breakfastCalories,
     total: base + workout, balance: consumed - base - workout};
@@ -7047,14 +7140,15 @@ function renderEnergy(records) {
     const key = record.date + '|' + details.slot;
     const meal = {...details, key, snapshot, amount: snapshot ?? legacyDefaults[details.slot]};
     slots.set(record, meal);
-    const hasDetail = !meal.brief && (meal.skipped || record.category === '식사' || record.foodItems ||
-      /먹었|먹음|먹어요|마셨|섭취|kcal|칼로리/i.test(record.memo) || energyForRecord(record).foods.length);
+    const hasDetail = !meal.brief && isLoggedMeal(record, meal);
     if (meal.brief || hasDetail) reported.add(key);
     if (hasDetail) covered.add(key);
   }
+  const manualBreakfasts = new Set([...slots].filter(([record, meal]) =>
+    !record.automaticBreakfast && meal.slot === '아침' && isLoggedMeal(record, meal)).map(([record]) => record.date));
   const defaultsBySlot = new Map();
   for (const [record, meal] of slots) {
-    if (!meal.brief || covered.has(meal.key)) continue;
+    if (!meal.brief || covered.has(meal.key) || record.automaticBreakfast && manualBreakfasts.has(record.date)) continue;
     const previous = defaultsBySlot.get(meal.key);
     // A duplicate new entry must not replace a previously counted legacy meal.
     if (!previous || (slots.get(previous).amount === undefined && meal.amount !== undefined) ||
@@ -7095,7 +7189,8 @@ function renderEnergy(records) {
           [{name: '기본 ' + meal.slot + ' 식사', kcal: meal.amount}];
       }
     }
-    recordEnergy.set(record.id, {workout, foods, missingDefault});
+    recordEnergy.set(record.id, {workout, foods, missingDefault,
+      replacedBreakfast: Boolean(record.automaticBreakfast && manualBreakfasts.has(record.date))});
     if (!exercise && !foods.length && !breakfast) continue;
     const previous = energyDays.get(record.date) ?? {workout: 0, intake: 0, meals: 0};
     previous.workout += workout;
@@ -8155,7 +8250,7 @@ window.addEventListener('storage', event => {
 });
 setVehicleEditor();
 initializeLayout();
-withRecords(render).then(showCalorieNotice).catch(error => {
+withRecords(records => render(fillWeekdayBreakfasts(records))).then(showCalorieNotice).catch(error => {
   report(error.message, true);
   showCalorieNotice();
 });
