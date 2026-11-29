@@ -365,7 +365,7 @@ html{font-size:110%}
 <section id="home-totals" aria-label="수입·지출과 운동 요약">
 <div><h2>오늘 합계</h2><dl><div><dt>지출</dt><dd id="home-today-expense"></dd></div><div><dt>기본 소모</dt><dd id="home-today-base"></dd></div><div><dt>음식·음주</dt><dd id="home-today-intake"></dd></div><div><dt>운동 소모</dt><dd id="home-today-energy"></dd></div><div><dt>남은 칼로리</dt><dd id="home-today-balance"></dd></div></dl></div>
 <div><h2 id="home-month-heading">이번 달 합계</h2><dl><div><dt>지출</dt><dd id="home-month-expense"></dd></div><div><dt>총섭취</dt><dd id="home-month-intake"></dd></div><div><dt>총소모</dt><dd id="home-month-energy"></dd></div><div><dt>누적 차이</dt><dd id="home-month-balance"></dd></div></dl></div>
-<p id="home-breakfast-note" hidden>오늘 섭취량에 기본 아침 700kcal가 포함됩니다.</p>
+<p id="home-breakfast-note" hidden></p>
 </section>
 </div>
 <header id="app-detail-header" hidden>
@@ -799,14 +799,16 @@ html{font-size:110%}
 <p id="weight-review-pattern"></p><p id="weight-review-advice"></p></details>
 <section id="meal-default-settings" aria-labelledby="meal-default-title">
 <h2 id="meal-default-title">기본 식사 칼로리</h2>
-<p>아침 700kcal. 음식과 양을 기록하면 그 예상 칼로리를 사용합니다.</p>
+<p>세 끼의 기본값은 각각 750kcal입니다. 음식과 양을 입력하면 해당 식사의 예상 칼로리를 사용합니다.</p>
+<ul id="basic-meal-menu"></ul>
 <form id="meal-default-form">
 <div class="fields">
-<div><label for="meal-lunch">점심 (kcal)</label><input id="meal-lunch" type="number" min="1" max="15000" step="1" inputmode="numeric" placeholder="미설정"></div>
-<div><label for="meal-dinner">저녁 (kcal)</label><input id="meal-dinner" type="number" min="1" max="15000" step="1" inputmode="numeric" placeholder="미설정"></div>
+<div><label for="meal-breakfast">아침 (kcal)</label><input id="meal-breakfast" type="number" min="1" max="15000" step="1" inputmode="numeric"></div>
+<div><label for="meal-lunch">점심 (kcal)</label><input id="meal-lunch" type="number" min="1" max="15000" step="1" inputmode="numeric" placeholder="750"></div>
+<div><label for="meal-dinner">저녁 (kcal)</label><input id="meal-dinner" type="number" min="1" max="15000" step="1" inputmode="numeric" placeholder="750"></div>
 </div>
 <button type="submit">기본 식사 설정 저장</button>
-<p id="meal-default-status" role="status">빈 항목은 기본 칼로리를 계산하지 않습니다.</p>
+<p id="meal-default-status" role="status">빈 항목은 750kcal를 사용합니다. 변경값은 새 기록부터 적용됩니다.</p>
 </form>
 </section>
 <section id="weight-dashboard" aria-labelledby="weight-heading">
@@ -1761,6 +1763,10 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
         const original = records[index];
         withWorkoutCalories(draft, records, original);
         const updated = {...original, ...draft};
+        const meal = mealSlotDetails(updated);
+        if (meal?.brief && !mealSlotDetails(original, true)?.brief && !Number.isInteger(original.basicMealCalories)) {
+          updated.basicMealCalories = mealDefaults()[meal.slot];
+        }
         const appointment = plannedDiaryAppointment(updated, kstStamp(new Date()).day);
         if (appointment) updated.diaryAppointment = appointment;
         if (original.memo !== draft.memo) delete updated.receiptAmount;
@@ -5963,7 +5969,7 @@ function classifyDiary(text, analysis = analyze(text)) {
   if (repActivity(text)) return '운동';
   if (/병원|의원|진료|치료/.test(text) && /예약|방문|진료|치료|병원|의원/.test(text)) return '병원';
   const meal = mealSlotDetails({memo: text});
-  if (meal?.brief || meal?.skipped || mealEstimate(text).length || plannedMeal({memo: text}) ||
+  if (meal?.brief || meal?.skipped || mealEstimate(text, false, true).length || plannedMeal({memo: text}) ||
       meal && /먹었|먹음|먹어요|마셨|섭취/.test(text)) return '식사';
   if (analysis.category !== '일상') return analysis.category;
   if (/약속|예정|예약/.test(text)) return '일정';
@@ -6103,8 +6109,12 @@ function recordClockLabel(record) {
 function newTimedRecord(record, savedAt = new Date()) {
   const {time, ...data} = record;
   const activity = activityClock(record);
-  return {...data, ...(activity ? {time: activity} : {defaultActivityTime: kstStamp(savedAt).time}),
+  const meal = mealSlotDetails(record);
+  const saved = {...data, ...(activity ? {time: activity} : {defaultActivityTime: kstStamp(savedAt).time}),
     savedAt: savedAt.toISOString()};
+  if (meal?.brief) saved.basicMealCalories = mealDefaults()[meal.slot];
+  if (record.category === '식사' && !record.foodItems) saved.mealEstimateVersion = 2;
+  return saved;
 }
 
 function recordInputInstant(record) {
@@ -6250,8 +6260,9 @@ function renderTodayRecords() {
   const records = unifiedRecords.filter(record => record.date === day);
   byId('home-record-count').textContent = records.filter(record => !record.hiddenFromLists).length + '건';
   const defaultBreakfast = byId('home-default-breakfast');
-  defaultBreakfast.hidden = !energyForDay(day).breakfast || byId('app-today-records').hidden;
-  byId('home-default-breakfast-kcal').textContent = '+' + calorieNumber(defaultBreakfastCalories);
+  const breakfast = energyForDay(day);
+  defaultBreakfast.hidden = !breakfast.breakfast || byId('app-today-records').hidden;
+  byId('home-default-breakfast-kcal').textContent = '+' + calorieNumber(breakfast.breakfastCalories);
   const hidden = records.filter(record => record.hiddenFromLists);
   byId('home-hidden-toggle').textContent = '숨긴 기록 보기 (' + hidden.length + '건)';
   renderCompactRecords(byId('home-hidden-records'), hidden, '이 날짜에 숨긴 기록이 없습니다.');
@@ -6264,7 +6275,9 @@ function renderHomeTotals() {
   let todayExpense = 0;
   let monthExpense = 0;
   const daily = energyForDay(today);
-  byId('home-breakfast-note').hidden = !daily.breakfast;
+  const note = byId('home-breakfast-note');
+  note.hidden = !daily.breakfast;
+  note.textContent = daily.breakfast ? '오늘 섭취량에 기본 아침 ' + calorieNumber(daily.breakfastCalories) + '가 포함됩니다.' : '';
   const monthly = summarizeEnergyDays(month + '-01', today);
   for (const record of unifiedRecords) {
     if (!record.date.startsWith(month + '-')) continue;
@@ -6769,6 +6782,13 @@ const foodServings = [
   ['소주', '소주', 400, 360], ['맥주', '맥주', 210, 500],
 ];
 const foodPattern = new RegExp(foodServings.map(([, pattern]) => '(' + pattern + ')').join('|'), 'gu');
+const currentFoodServings = [
+  ['공깃밥', '공깃밥|공기밥', 300, 210], ['계란후라이', '(?:계란|달걀)\\s*(?:후라이|프라이)', 100, 50],
+  ['국', '(?<![가-힣])국(?![가-힣])', 80, null],
+  ['생선', '생선', 150, null], ['일반 밑반찬', '(?:일반\\s*)?밑반찬', 120, null],
+  ...foodServings,
+];
+const currentFoodPattern = new RegExp(currentFoodServings.map(([, pattern]) => '(' + pattern + ')').join('|'), 'gu');
 const speechNumbers = {한: 1, 하나: 1, 두: 2, 둘: 2, 세: 3, 셋: 3, 네: 4, 넷: 4, 다섯: 5, 반: .5, 스무: 20, 서른: 30, 마흔: 40, 쉰: 50};
 const spokenNumberPattern = Object.keys(speechNumbers).sort((a, b) => b.length - a.length).join('|');
 let energyWeightSaving = false;
@@ -6794,19 +6814,19 @@ function repActivity(text, exact = false) {
   return null;
 }
 
-function mealEstimate(text, mealRecord = false) {
+function mealEstimate(text, mealRecord = false, current = false) {
   const memo = text.normalize('NFKC').trim();
   if (/예정|먹을\s*(?:예정|거)|안\s*먹|못\s*먹|먹지\s*않|먹지는\s*않/.test(memo)) return [];
   const consumed = /먹었|먹음|먹어요|먹고|먹은|마셨|마심|섭취/.test(memo);
   if (!consumed && /구매|구입|샀|장보기/.test(memo)) return [];
   const mealCue = mealRecord || consumed || /식사|아침|점심|저녁|간식/.test(memo);
-  const matches = [...memo.matchAll(foodPattern)];
+  const matches = [...memo.matchAll(current ? currentFoodPattern : foodPattern)];
   const portions = new RegExp('^\\s*(?:을|를)?\\s*(\\d+(?:\\.\\d+)?|' + spokenNumberPattern +
-    ')\\s*(인분|공기|그릇|개|줄|조각|장|병|잔|캔|컵|팩|g\\b|그램|ml\\b|밀리리터)', 'iu');
+    ')\\s*(인분|공기|그릇|개|줄|' + (current ? '토막|' : '') + '조각|장|병|잔|캔|컵|팩|g\\b|그램|ml\\b|밀리리터)', 'iu');
   const items = [];
   for (const [index, match] of matches.entries()) {
     const nameIndex = match.slice(1).findIndex(Boolean);
-    const [name, , kcal, grams] = foodServings[nameIndex];
+    const [name, , kcal, grams] = (current ? currentFoodServings : foodServings)[nameIndex];
     const end = match.index + match[0].length;
     const tail = memo.slice(end, matches[index + 1]?.index ?? memo.length);
     if (name === '흰쌀밥' && /^(?:상|값|집|통|솥|주걱)/.test(tail)) continue;
@@ -6815,6 +6835,7 @@ function mealEstimate(text, mealRecord = false) {
     if (!mealCue && !portion && !barePersimmon) continue;
     const quantity = portion ? countValue(portion[1]) : 1;
     const weightUnit = portion && /^(?:g|그램|ml|밀리리터)$/i.test(portion[2]);
+    if (weightUnit && !grams) continue;
     const estimate = Math.round(kcal * quantity / (weightUnit ? grams : 1));
     if (Number.isFinite(estimate) && estimate >= 0 && estimate <= 15000) items.push({name, kcal: estimate});
   }
@@ -6868,7 +6889,7 @@ function mealSlot(text) {
   return ({조식: '아침', 중식: '점심', 석식: '저녁'})[word] ?? word;
 }
 
-function mealSlotDetails(record) {
+function mealSlotDetails(record, legacy = false) {
   const memo = record.memo.normalize('NFKC').trim();
   if (record.referenceOnly || record.sharedMeal || plannedMeal(record) || /먹을\s*(?:거|것)|먹어야/.test(memo)) return null;
   const slot = mealSlot(memo);
@@ -6878,20 +6899,34 @@ function mealSlotDetails(record) {
   const withoutClock = withoutDate.replace(/^(?:오전|오후)?\s*(?:\d{1,2}:\d{2}|\d{1,2}\s*시(?:\s*반|\s*\d{1,2}\s*분)?)(?:에)?\s+/u, '');
   const description = withoutClock.replace(/^(?:방금|지금)\s+/u, '').trim();
   const brief = !record.foodItems?.length && (
+    !legacy && /^기본\s*(?:아침|점심|저녁|조식|중식|석식)\s*(?:식사|밥)?(?:\s*(?:먹었(?:어(?:요)?|습니다|다)?|먹음|완료))?[.!?。！？]*$/u.test(description) ||
     /^(?:아침|점심|저녁|조식|중식|석식)\s*(?:기본(?:\s*(?:식사|밥))?|식사)[.!?。！？]*$/u.test(description) ||
     /^(?:아침|점심|저녁|조식|중식|석식)\s*(?:에\s*)?(?:기본\s*)?(?:밥|식사)?\s*(?:은|는|을|를)?\s*(?:먹었(?:어(?:요)?|습니다|다)?|먹음|먹어요|했(?:어(?:요)?|습니다|다)|함|완료)[.!?。！？]*$/u.test(description));
   return {slot, skipped, brief};
 }
 
-const mealDefaultsKey = 'daily-record-meal-defaults-v1';
-const configurableMeals = [['점심', 'meal-lunch'], ['저녁', 'meal-dinner']];
-function mealDefaults() {
+const basicMealMenu = [
+  {name: '공깃밥', portion: '1공기', kcal: 300},
+  {name: '계란후라이', portion: '1개', kcal: 100},
+  {name: '국', portion: '1그릇', kcal: 80},
+  {name: '생선', portion: '1토막', kcal: 150},
+  {name: '일반 밑반찬', kcal: 120},
+];
+const standardMealCalories = basicMealMenu.reduce((sum, food) => sum + food.kcal, 0);
+const legacyMealDefaultsKey = 'daily-record-meal-defaults-v1';
+const mealDefaultsKey = 'daily-record-meal-defaults-v2';
+const configurableMeals = [['아침', 'meal-breakfast'], ['점심', 'meal-lunch'], ['저녁', 'meal-dinner']];
+
+function mealDefaults(legacy = false) {
   let stored;
-  try { stored = JSON.parse(localStorage.getItem(mealDefaultsKey)); } catch { /* Unreadable settings use the built-in defaults. */ }
-  const values = {'아침': defaultBreakfastCalories};
+  try { stored = JSON.parse(localStorage.getItem(legacy ? legacyMealDefaultsKey : mealDefaultsKey)); }
+  catch { /* Unreadable settings use the built-in defaults. */ }
+  const values = {};
   for (const [slot] of configurableMeals) {
     const amount = stored?.[slot];
-    if (Number.isInteger(amount) && amount >= 1 && amount <= 15000) values[slot] = amount;
+    if (legacy && slot === '아침') values[slot] = 700;
+    else if (Number.isInteger(amount) && amount >= 1 && amount <= 15000) values[slot] = amount;
+    else if (!legacy) values[slot] = standardMealCalories;
   }
   return values;
 }
@@ -6906,7 +6941,7 @@ function energyForRecord(record) {
   if (record.referenceOnly) return {workout: 0, foods: []};
   return {workout: activeCalories(record, energyWeight(record.date)),
     foods: record.sharedMeal ? [] : record.foodItems ?? mealEstimate(plannedMeal(record) ?
-      record.memo.replace(/예정|먹을\s*(?:거|것)/g, '') : record.memo, record.category === '식사')};
+      record.memo.replace(/예정|먹을\s*(?:거|것)/g, '') : record.memo, record.category === '식사', record.mealEstimateVersion === 2)};
 }
 
 function calorieNumber(value) {
@@ -6983,13 +7018,14 @@ function renderWeightReview() {
   for (const [x, y] of coordinates) { ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill(); }
 }
 
-const defaultBreakfastCalories = 700;
 function energyForDay(day) {
   const {workout = 0, intake = 0, meals = 0} = energyDays.get(day) ?? {};
   const base = readEnergyBaseline() ?? 2000;
   const breakfast = !energyDays.get(day)?.breakfast;
-  const consumed = intake + (breakfast ? defaultBreakfastCalories : 0);
-  return {workout, intake: consumed, meals: meals + Number(breakfast), base, breakfast,
+  // Preserve the previous automatic breakfast value for dates before the setting change.
+  const breakfastCalories = breakfast ? (day < '2026-11-29' ? 700 : mealDefaults()['아침']) : 0;
+  const consumed = intake + breakfastCalories;
+  return {workout, intake: consumed, meals: meals + Number(breakfast), base, breakfast, breakfastCalories,
     total: base + workout, balance: consumed - base - workout};
 }
 
@@ -6999,23 +7035,34 @@ function renderEnergy(records) {
   recordEnergy = new Map();
   const actualMeals = new Set(records.filter(record => !plannedMeal(record)).map(record => mealSignature(record, energyForRecord(record).foods)).filter(Boolean));
   const countedPlans = new Set();
-  const defaults = mealDefaults();
+  const legacyDefaults = mealDefaults(true);
   const slots = new Map();
   const covered = new Set();
   const reported = new Set();
   for (const record of records) {
-    const details = mealSlotDetails(record);
+    const snapshot = Number.isInteger(record.basicMealCalories) && record.basicMealCalories > 0 &&
+      record.basicMealCalories <= 15000 ? record.basicMealCalories : undefined;
+    const details = mealSlotDetails(record, snapshot === undefined);
     if (!details || !validScheduleDate(record.date)) continue;
     const key = record.date + '|' + details.slot;
-    const meal = {...details, key};
+    const meal = {...details, key, snapshot, amount: snapshot ?? legacyDefaults[details.slot]};
     slots.set(record, meal);
     const hasDetail = !meal.brief && (meal.skipped || record.category === '식사' || record.foodItems ||
       /먹었|먹음|먹어요|마셨|섭취|kcal|칼로리/i.test(record.memo) || energyForRecord(record).foods.length);
     if (meal.brief || hasDetail) reported.add(key);
     if (hasDetail) covered.add(key);
   }
-  const defaultRecorded = new Set();
-  for (const record of [...records].sort(recordOrder)) {
+  const defaultsBySlot = new Map();
+  for (const [record, meal] of slots) {
+    if (!meal.brief || covered.has(meal.key)) continue;
+    const previous = defaultsBySlot.get(meal.key);
+    // A duplicate new entry must not replace a previously counted legacy meal.
+    if (!previous || (slots.get(previous).amount === undefined && meal.amount !== undefined) ||
+        (slots.get(previous).snapshot !== undefined && meal.snapshot === undefined && meal.amount !== undefined)) {
+      defaultsBySlot.set(meal.key, record);
+    }
+  }
+  for (const record of records) {
     if (!validScheduleDate(record.date)) continue;
     let {workout, foods} = energyForRecord(record);
     let alreadyCountedPlan = false;
@@ -7042,11 +7089,10 @@ function renderEnergy(records) {
     let missingDefault = false;
     if (meal?.brief) {
       foods = [];
-      if (!covered.has(meal.key) && !defaultRecorded.has(meal.key)) {
-        defaultRecorded.add(meal.key);
-        const amount = defaults[meal.slot];
-        if (amount === undefined) missingDefault = true;
-        else foods = [{name: '기본 ' + meal.slot + ' 식사', kcal: amount}];
+      if (defaultsBySlot.get(meal.key) === record) {
+        if (meal.amount === undefined) missingDefault = true;
+        else foods = meal.snapshot === standardMealCalories ? basicMealMenu :
+          [{name: '기본 ' + meal.slot + ' 식사', kcal: meal.amount}];
       }
     }
     recordEnergy.set(record.id, {workout, foods, missingDefault});
@@ -7087,7 +7133,7 @@ function renderEnergyToday() {
     (change < 0 ? kg(-change) + ' 감소' : change > 0 ? kg(change) + ' 증가' : '변화 없음') + ' · ' + previous.date + ' 기준';
   const energy = energyForDay(day);
   byId('energy-total').textContent = '약 ' + calorieNumber(energy.total);
-  byId('energy-meal').textContent = '+약 ' + calorieNumber(energy.intake) + (energy.breakfast ? ' (기본 아침 700kcal 포함)' : '');
+  byId('energy-meal').textContent = '+약 ' + calorieNumber(energy.intake) + (energy.breakfast ? ' (기본 아침 ' + calorieNumber(energy.breakfastCalories) + ' 포함)' : '');
   byId('energy-exercise').textContent = energy.workout ? '−약 ' + calorieNumber(energy.workout) : '0kcal';
   byId('energy-balance').textContent = '약 ' + signedCalories(energy.balance);
   byId('energy-remaining').textContent = '약 ' + signedCalories(-energy.balance);
@@ -7160,7 +7206,12 @@ byId('energy-settings').onsubmit = event => {
 };
 byId('energy-baseline').value = readEnergyBaseline() ?? 2000;
 
-for (const [slot, id] of configurableMeals) byId(id).value = mealDefaults()[slot] ?? '';
+for (const item of basicMealMenu) {
+  const line = document.createElement('li');
+  line.textContent = [item.name, item.portion, calorieNumber(item.kcal)].filter(Boolean).join(' · ');
+  byId('basic-meal-menu').append(line);
+}
+for (const [slot, id] of configurableMeals) byId(id).value = mealDefaults()[slot];
 byId('meal-default-form').onsubmit = event => {
   event.preventDefault();
   const status = byId('meal-default-status');
