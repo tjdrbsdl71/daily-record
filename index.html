@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-11-29-explicit-times">
+<meta name="app-revision" content="2026-11-29-input-times">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -1392,7 +1392,7 @@ function readRecords() {
     const memo = record.memo.normalize('NFKC').replace(/[\s,，.!?。！？]/gu, '');
     const duplicateLabel = /^(?:오늘|어제|그제)?동생아들이골프선수라서동계훈련용돈으로(?:50만|오십만|500000)원을?(?:줬어(?:요)?|주었어(?:요)?|줬습니다|주었습니다|줌)$/u;
     return duplicateLabel.test(memo) ? {...record, category: '지출'} : record;
-  });
+  }).map(record => withRecordTimes(record));
   if (migrated.some((record, index) => record !== records[index])) writeRecords(migrated);
   return migrated;
 }
@@ -1837,7 +1837,7 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
           delete updated.timeManual;
         }
         if (!draft.categoryManual) delete updated.categoryManual;
-        records[index] = updated;
+        records[index] = withRecordTimes(updated, undefined, false);
       } else {
         for (const item of pending) withWorkoutCalories(item, records);
         records.unshift(...pending.map(item => {
@@ -3608,7 +3608,7 @@ golfForm.onsubmit = async event => {
       if (editing) {
         const index = records.findIndex(record => record.id === id);
         if (index === -1) throw new Error('이미 삭제된 게임입니다.');
-        records[index] = {...records[index], ...draft};
+        records[index] = withRecordTimes({...records[index], ...draft}, undefined, false);
         delete records[index].receiptAmount;
         if (editingId === id) setEditor();
       } else {
@@ -3877,7 +3877,7 @@ hulaForm.onsubmit = async event => {
       if (editing) {
         const index = records.findIndex(record => record.id === editing);
         if (index === -1) throw new Error('이미 삭제된 게임입니다.');
-        records[index] = {...records[index], ...draft};
+        records[index] = withRecordTimes({...records[index], ...draft}, undefined, false);
         delete records[index].receiptAmount;
         if (editingId === editing) setEditor();
       } else {
@@ -4420,7 +4420,7 @@ cardUse.onsubmit = async event => {
       if (editing) {
         const index = records.findIndex(record => record.id === editing);
         if (index === -1) throw new Error('이미 삭제된 기록입니다.');
-        records[index] = {...records[index], ...draft};
+        records[index] = withRecordTimes({...records[index], ...draft}, undefined, false);
         delete records[index].receiptAmount;
         if (editingId === editing) setEditor();
       } else {
@@ -4751,7 +4751,7 @@ vehicleForm.onsubmit = async event => {
       if (editing) {
         const index = records.findIndex(record => record.id === editing);
         if (index === -1) throw new Error('이미 삭제된 운행 기록입니다.');
-        records[index] = {...records[index], ...draft};
+        records[index] = withRecordTimes({...records[index], ...draft}, undefined, false);
       } else {
         records.unshift(newTimedRecord(draft));
       }
@@ -5014,7 +5014,7 @@ farmForm.onsubmit = async event => {
       if (editing) {
         const index = records.findIndex(record => record.id === editing);
         if (index === -1) throw new Error('이미 삭제된 시골 기록입니다.');
-        records[index] = {...records[index], ...draft};
+        records[index] = withRecordTimes({...records[index], ...draft}, undefined, false);
       } else {
         records.unshift(newTimedRecord(draft));
       }
@@ -6158,9 +6158,9 @@ function activityClock(record) {
   // Early voice records sometimes stored an hour without the spoken half-hour.
   if (!record.timeManual && record.voiceOriginal && entered.endsWith(':00') && spoken === entered.slice(0, 3) + '30' &&
       /\d\s*시\s*반/.test(record.memo)) return spoken;
-  return entered || normalizedClock(record.golf?.start) ||
-    normalizedClock(record.hula?.start) || normalizedClock(record.vehicle?.times?.[0]) ||
-    normalizedClock(record.farm?.depart) || spoken;
+  const structured = normalizedClock(record.golf?.start) || normalizedClock(record.hula?.start) ||
+    normalizedClock(record.vehicle?.times?.[0]) || normalizedClock(record.farm?.depart);
+  return (record.timeManual ? entered : structured) || entered || structured || spoken;
 }
 
 function savedInstant(value) {
@@ -6175,7 +6175,7 @@ function savedInstant(value) {
 }
 
 function recordClock(record) {
-  return activityClock(record);
+  return activityClock(record) || normalizedClock(record.eventTime);
 }
 
 function recordClockLabel(record) {
@@ -6195,15 +6195,32 @@ function newTimedRecord(record, savedAt = new Date()) {
   const {time, ...data} = record;
   const activity = activityClock(record);
   const meal = mealSlotDetails(record);
-  const saved = {...data, ...(activity ? {time: activity} : {}),
-    savedAt: savedAt.toISOString()};
+  const saved = withRecordTimes({...data, ...(activity ? {time: activity} : {}), savedAt: savedAt.toISOString()}, savedAt);
   if (meal?.brief) saved.basicMealCalories = mealDefaults()[meal.slot];
   if (record.category === '식사' && !record.foodItems) saved.mealEstimateVersion = 2;
   return saved;
 }
 
 function recordInputInstant(record) {
-  return savedInstant(record.savedAt) ?? savedInstant(record.createdAt) ?? savedInstant(record.timestamp);
+  return savedInstant(record.createdAt) ?? savedInstant(record.savedAt) ?? savedInstant(record.timestamp);
+}
+
+function withRecordTimes(record, input = recordInputInstant(record), preserveEventTime = true) {
+  const createdAt = input?.toISOString();
+  const eventTime = (preserveEventTime ? recordClock(record) : activityClock(record)) || undefined;
+  if (record.createdAt === createdAt && record.eventTime === eventTime) return record;
+  const result = {...record};
+  if (createdAt) result.createdAt = createdAt;
+  else delete result.createdAt;
+  if (eventTime) result.eventTime = eventTime;
+  else delete result.eventTime;
+  return result;
+}
+
+function inputOrder(a, b) {
+  const first = recordInputInstant(a)?.getTime() ?? -Infinity;
+  const second = recordInputInstant(b)?.getTime() ?? -Infinity;
+  return first === second ? 0 : first > second ? -1 : 1;
 }
 
 function recordSavedStamp(record) {
@@ -6225,9 +6242,7 @@ function recordOrder(a, b) {
   const second = recordClock(b) || '99:99';
   const timeOrder = second.localeCompare(first);
   if (timeOrder) return timeOrder;
-  const firstInput = recordInputInstant(a)?.getTime() ?? -Infinity;
-  const secondInput = recordInputInstant(b)?.getTime() ?? -Infinity;
-  return firstInput === secondInput ? 0 : firstInput > secondInput ? -1 : 1;
+  return inputOrder(a, b);
 }
 
 function compactRecordText(record) {
@@ -6272,10 +6287,10 @@ function recordListValues(record) {
   return metrics;
 }
 
-function compactRecordRow(record, open = false, timeOnly = false) {
+function compactRecordRow(record, open = false, timeOnly = false, useInputTime = false) {
   const row = document.createElement('details');
   const heading = document.createElement('summary');
-  const clock = recordDisplayStamp(record, timeOnly);
+  const clock = useInputTime ? recordSavedStamp(record)?.time : recordDisplayStamp(record, timeOnly);
   row.className = 'today-record-row compact-record-row';
   row.dataset.recordId = record.id;
   if (clock) {
@@ -6330,7 +6345,7 @@ function compactRecordRow(record, open = false, timeOnly = false) {
   return row;
 }
 
-function renderCompactRecords(target, records, empty, showDates = false, limit = Infinity) {
+function renderCompactRecords(target, records, empty, showDates = false, limit = Infinity, useInputTime = false) {
   const expanded = new Set(Array.from(target.querySelectorAll(':scope > details[open]'), row => row.dataset.recordId));
   target.replaceChildren();
   records = records.filter(record => !recordEnergy.get(record.id)?.replacedBreakfast &&
@@ -6339,9 +6354,9 @@ function renderCompactRecords(target, records, empty, showDates = false, limit =
     target.textContent = empty;
     return;
   }
-  const ordered = [...records].sort(recordOrder);
+  const ordered = [...records].sort(useInputTime ? inputOrder : recordOrder);
   for (const record of ordered.slice(0, limit)) {
-    target.append(compactRecordRow(record, expanded.has(record.id), !showDates));
+    target.append(compactRecordRow(record, expanded.has(record.id), !showDates, useInputTime));
   }
 }
 
@@ -6360,8 +6375,8 @@ function renderTodayRecords() {
   byId('home-default-breakfast-kcal').textContent = '+' + calorieNumber(breakfast.breakfastCalories);
   const hidden = records.filter(record => record.hiddenFromLists);
   byId('home-hidden-toggle').textContent = '숨긴 기록 보기 (' + hidden.length + '건)';
-  renderCompactRecords(byId('home-hidden-records'), hidden, '이 날짜에 숨긴 기록이 없습니다.');
-  renderCompactRecords(byId('app-today-records'), records, '선택한 날짜에 저장한 기록이 없습니다.', false, 8);
+  renderCompactRecords(byId('home-hidden-records'), hidden, '이 날짜에 숨긴 기록이 없습니다.', false, Infinity, day === today);
+  renderCompactRecords(byId('app-today-records'), records, '선택한 날짜에 저장한 기록이 없습니다.', false, 8, day === today);
 }
 
 function renderHomeTotals() {
@@ -7189,8 +7204,8 @@ function fillWeekdayBreakfasts(records) {
   const added = [];
   for (let day = range.first; day <= range.last; day = offsetDay(day, 1)) {
     if (existing.has(day) || [0, 6].includes(weekdayOf(day)) || koreanPublicHolidays(day.slice(0, 4)).has(day)) continue;
-    added.push({id: newId(), date: day, time: '07:00', category: '식사', memo: '기본 아침 식사',
-      savedAt: new Date().toISOString(), basicMealCalories: standardMealCalories, automaticBreakfast: true});
+    added.push(withRecordTimes({id: newId(), date: day, time: '07:00', category: '식사',
+      memo: '기본 아침 식사', basicMealCalories: standardMealCalories, automaticBreakfast: true}, new Date()));
   }
   if (added.length) {
     records = [...added, ...records];
