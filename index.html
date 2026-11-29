@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-11-29-input-times">
+<meta name="app-revision" content="2026-11-29-event-times">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -1392,7 +1392,7 @@ function readRecords() {
     const memo = record.memo.normalize('NFKC').replace(/[\s,，.!?。！？]/gu, '');
     const duplicateLabel = /^(?:오늘|어제|그제)?동생아들이골프선수라서동계훈련용돈으로(?:50만|오십만|500000)원을?(?:줬어(?:요)?|주었어(?:요)?|줬습니다|주었습니다|줌)$/u;
     return duplicateLabel.test(memo) ? {...record, category: '지출'} : record;
-  }).map(record => withRecordTimes(record));
+  }).map(record => withRecordTimes(placeFutureDiaryNote(record)));
   if (migrated.some((record, index) => record !== records[index])) writeRecords(migrated);
   return migrated;
 }
@@ -1696,7 +1696,7 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
   if ((fromVoice || !previousId && !draft.time) && parsedInputTime) draft.time = parsedInputTime;
   const activityText = fromVoice && rawSpeech ? rawSpeech : draft.memo;
   if (!previousId && activityText) {
-    draft.date = speechDate(cleanSpokenRecord(activityText), draft.date, spokenDay).day;
+    draft.date = appointmentDate(cleanSpokenRecord(activityText), draft.date, spokenDay).day;
   }
   const type = exerciseType.value.trim();
   const minutes = exerciseMinutes.valueAsNumber;
@@ -1767,7 +1767,7 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
         if (candidates.length > 1) drafts = candidates.map(({voiceOriginal, ...item}) => item);
       }
       const unique = new Set();
-      const pending = drafts.filter(item => {
+      const pending = drafts.map(item => placeFutureDiaryNote(item, kstStamp(savedAt).day)).filter(item => {
         const identity = JSON.stringify([item.date, voiceMemoKey(item.memo), item.fitness, item.tobacco]);
         if (unique.has(identity)) return false;
         unique.add(identity);
@@ -1837,12 +1837,12 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
           delete updated.timeManual;
         }
         if (!draft.categoryManual) delete updated.categoryManual;
-        records[index] = withRecordTimes(updated, undefined, false);
+        records[index] = withRecordTimes(placeFutureDiaryNote(updated), undefined, false);
       } else {
         for (const item of pending) withWorkoutCalories(item, records);
         records.unshift(...pending.map(item => {
           const record = newTimedRecord({...item, id: newId()}, savedAt);
-          const appointment = plannedDiaryAppointment(item, kstStamp(savedAt).day);
+          const appointment = item.diaryAppointment ?? plannedDiaryAppointment(item, kstStamp(savedAt).day);
           return appointment ? {...record, diaryAppointment: appointment} : record;
         }));
       }
@@ -6055,7 +6055,7 @@ function speechDate(text, fallback, relativeBase = todayDate()) {
 
 function speechActivity(source, fallback, relativeBase) {
   const clean = cleanSpokenRecord(source);
-  const {day, text} = speechDate(clean, fallback, relativeBase);
+  const {day, text} = appointmentDate(clean, fallback, relativeBase);
   const category = classifyDiary(text);
   const body = text.replace(/^지금\s+/, '').trim();
   const reps = repActivity(body, true);
@@ -6228,8 +6228,14 @@ function recordSavedStamp(record) {
   return saved ? kstStamp(saved) : null;
 }
 
+function recordListClock(record) {
+  const entered = recordSavedStamp(record)?.time || '';
+  if (record.diaryAppointment?.date > record.date) return entered;
+  return recordClock(record) || entered;
+}
+
 function recordDisplayStamp(record, timeOnly = false) {
-  const time = recordClock(record);
+  const time = recordListClock(record);
   if (timeOnly) return time;
   const date = record.date ? record.date.slice(5).replace('-', '.') : '날짜 미확인';
   return time ? date + ' ' + time : date;
@@ -6238,8 +6244,8 @@ function recordDisplayStamp(record, timeOnly = false) {
 function recordOrder(a, b) {
   const dateOrder = b.date.localeCompare(a.date);
   if (dateOrder) return dateOrder;
-  const first = recordClock(a) || '99:99';
-  const second = recordClock(b) || '99:99';
+  const first = recordListClock(a);
+  const second = recordListClock(b);
   const timeOrder = second.localeCompare(first);
   if (timeOrder) return timeOrder;
   return inputOrder(a, b);
@@ -6287,10 +6293,10 @@ function recordListValues(record) {
   return metrics;
 }
 
-function compactRecordRow(record, open = false, timeOnly = false, useInputTime = false) {
+function compactRecordRow(record, open = false, timeOnly = false) {
   const row = document.createElement('details');
   const heading = document.createElement('summary');
-  const clock = useInputTime ? recordSavedStamp(record)?.time : recordDisplayStamp(record, timeOnly);
+  const clock = recordDisplayStamp(record, timeOnly);
   row.className = 'today-record-row compact-record-row';
   row.dataset.recordId = record.id;
   if (clock) {
@@ -6345,7 +6351,7 @@ function compactRecordRow(record, open = false, timeOnly = false, useInputTime =
   return row;
 }
 
-function renderCompactRecords(target, records, empty, showDates = false, limit = Infinity, useInputTime = false) {
+function renderCompactRecords(target, records, empty, showDates = false, limit = Infinity) {
   const expanded = new Set(Array.from(target.querySelectorAll(':scope > details[open]'), row => row.dataset.recordId));
   target.replaceChildren();
   records = records.filter(record => !recordEnergy.get(record.id)?.replacedBreakfast &&
@@ -6354,9 +6360,9 @@ function renderCompactRecords(target, records, empty, showDates = false, limit =
     target.textContent = empty;
     return;
   }
-  const ordered = [...records].sort(useInputTime ? inputOrder : recordOrder);
+  const ordered = [...records].sort(recordOrder);
   for (const record of ordered.slice(0, limit)) {
-    target.append(compactRecordRow(record, expanded.has(record.id), !showDates, useInputTime));
+    target.append(compactRecordRow(record, expanded.has(record.id), !showDates));
   }
 }
 
@@ -6375,8 +6381,8 @@ function renderTodayRecords() {
   byId('home-default-breakfast-kcal').textContent = '+' + calorieNumber(breakfast.breakfastCalories);
   const hidden = records.filter(record => record.hiddenFromLists);
   byId('home-hidden-toggle').textContent = '숨긴 기록 보기 (' + hidden.length + '건)';
-  renderCompactRecords(byId('home-hidden-records'), hidden, '이 날짜에 숨긴 기록이 없습니다.', false, Infinity, day === today);
-  renderCompactRecords(byId('app-today-records'), records, '선택한 날짜에 저장한 기록이 없습니다.', false, 8, day === today);
+  renderCompactRecords(byId('home-hidden-records'), hidden, '이 날짜에 숨긴 기록이 없습니다.');
+  renderCompactRecords(byId('app-today-records'), records, '선택한 날짜에 저장한 기록이 없습니다.', false, 8);
 }
 
 function renderHomeTotals() {
@@ -7713,7 +7719,7 @@ function completedDiaryPlan(memo) {
 function appointmentDate(memo, fallback, savedDay) {
   const leading = speechDate(memo, fallback, savedDay);
   if (leading.text !== memo) return leading;
-  const embedded = /(^|[\s,])((?:\d{4}-\d{2}-\d{2}|(?:\d{4}\s*년\s*)?\d{1,2}\s*월\s*\d{1,2}\s*일|오늘|내일|모레|글피))(?=\s|에(?:\s|$)|$)/u.exec(memo);
+  const embedded = /(^|[\s,])((?:\d{4}-\d{2}-\d{2}|(?:\d{4}\s*년\s*)?\d{1,2}\s*월\s*\d{1,2}\s*일|오늘|어제|그제|내일|모레|글피))(?=\s|에(?:\s|$)|$)/u.exec(memo);
   if (!embedded) return leading;
   const parsed = speechDate(embedded[2] + ' 확인', fallback, savedDay);
   if (parsed.text !== '확인') return leading;
@@ -7724,14 +7730,15 @@ function appointmentDate(memo, fallback, savedDay) {
 function plannedDiaryAppointment(record, savedDay) {
   const memo = cleanSpokenRecord(record.memo);
   if ((record.foodItems && !plannedMeal(record)) || record.referenceOnly || completedDiaryPlan(memo)) return null;
-  const when = appointmentDate(memo, record.date || savedDay, savedDay);
+  const when = appointmentDate(memo, record.diaryAppointment?.date || record.date || savedDay, savedDay);
   if (!validScheduleDate(when.day) || when.day < savedDay) return null;
   const explicit = /예정|계획|(?:가|하|먹|만나|들르|받)기로|(?:가|해|만나|들러|받아)야|(?:갈|할|만날|들를|받을)\s*(?:거|것|게)|예약|참석할|방문할|(?:약속|모임|일정)(?:이)?\s*있/.test(memo);
   const concise = /(?:조문|문상|약속|모임|회의|미팅|면담|방문|진료|장례식|픽업|상담|수업)[.!?。！？]*$/.test(memo);
   const upcomingTrip = /시골|밭|농장/.test(memo) && /(?:일하[러로]|작업하러|농사[하일])\s*(?:가는데|가요|가|갑니다)(?:[.!?。！？]|$)/.test(memo);
   const end = plannedScheduleEnd(memo, when.day, savedDay);
   const ruralWork = /시골/.test(memo) && /일하[기러로]|작업|농사/.test(memo);
-  if (!(explicitDiaryPlan(memo) || explicit || concise || upcomingTrip || end && ruralWork || plannedMeal(record) || record.category === '일정')) return null;
+  const datedGathering = when.day > savedDay && /(?:회식|약속|모임|방문|진료|회의)[.!?。！？]*$/u.test(when.text);
+  if (!(datedGathering || explicitDiaryPlan(memo) || explicit || concise || upcomingTrip || end && ruralWork || plannedMeal(record) || record.category === '일정')) return null;
   const clock = diaryClock(when.text);
   const title = (clock?.start === 0 ? when.text.slice(clock.end).replace(/^에?\s*/u, '') : when.text)
     .replace(/\s*(?:갈\s*(?:예정|거(?:야|예요)?)|가야\s*해|가기로\s*(?:했어|했다)?|예정(?:입니다|이야)?|할\s*예정)[.!?。！？]*$/u, '')
@@ -7743,6 +7750,16 @@ function plannedDiaryAppointment(record, savedDay) {
   return title && !/^(?:일정|등록|추가)$/.test(title) ? {date: when.day,
     title: diaryAppointmentTitle(title) === '시골일하기' ? '시골 일하기' : title, time,
     ...(explicitDiaryPlan(memo) && !time ? {timePending: true} : {}), ...(end ? {end} : {})} : null;
+}
+
+function placeFutureDiaryNote(record, inputDay = recordSavedStamp(record)?.day) {
+  if (!inputDay || record.referenceOnly || record.golf || record.hula || record.farm ||
+      record.vehicle || record.cardUse || record.foodItems) return record;
+  const appointment = plannedDiaryAppointment(record, inputDay);
+  if (!appointment || appointment.date <= inputDay) return record;
+  if (record.date === inputDay && record.category === '일정' &&
+      JSON.stringify(record.diaryAppointment) === JSON.stringify(appointment)) return record;
+  return {...record, date: inputDay, category: '일정', diaryAppointment: appointment};
 }
 
 function existingCondolenceAppointment(records) {
