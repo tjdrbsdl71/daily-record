@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
+<meta name="app-revision" content="2026-11-29-record-repair">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -1328,6 +1329,41 @@ function writeRecords(records) {
   }
 }
 
+function novemberRecordDetails(record) {
+  if (record.date !== '2026-11-29' || record.referenceOnly || record.sharedMeal || record.automaticBreakfast ||
+      record.golf || record.hula || record.cardUse || record.vehicle || record.farm ||
+      record.fitness || record.insurance || record.tobacco || record.receiptAmount || record.foodItems?.length) return null;
+  const body = speechDate(record.memo.normalize('NFKC').trim(), record.date, record.date).text;
+  const clock = diaryClock(body);
+  const withoutClock = clock ? body.slice(0, clock.start) + ' ' + body.slice(clock.end).replace(/^에(?=\s|$)/u, '') : body;
+  const title = withoutClock.replace(/[\s.!?。！？]/gu, '');
+  if (/^(?:기본)?아침(?:기본)?식사(?:했어(?:요)?|함|완료)?$/u.test(title)) {
+    return {time: '09:00', meal: '아침', label: '아침 식사', memoTime: clock?.time};
+  }
+  if (/^(?:기본)?점심(?:기본)?식사(?:했어(?:요)?|함|완료)?$/u.test(title)) {
+    return {time: '13:00', meal: '점심', label: '점심 식사', memoTime: clock?.time};
+  }
+  if (/^시골에서부산(?:에|의)?집(?:에)?도착(?:했어(?:요)?|했음|함)?$/u.test(title)) {
+    return {time: '15:00', label: '시골에서 부산 집 도착', memoTime: clock?.time};
+  }
+  return null;
+}
+
+function repairNovemberRecord(record, index, records) {
+  const details = novemberRecordDetails(record);
+  if (!details || record.novemberTimeReviewed ||
+      details.memoTime && details.memoTime !== details.time ||
+      record.timeManual && normalizedClock(record.time) !== details.time ||
+      !details.memoTime && records.some((other, otherIndex) =>
+        index !== otherIndex && novemberRecordDetails(other)?.label === details.label)) return record;
+  const updated = {...record, time: details.time, novemberTimeReviewed: true};
+  if (details.meal) {
+    updated.category = '식사';
+    updated.basicMealCalories = standardMealCalories;
+  }
+  return updated;
+}
+
 function readRecords() {
   let records;
   try {
@@ -1337,7 +1373,7 @@ function readRecords() {
   } catch {
     throw new Error('저장된 기록을 읽을 수 없습니다. 브라우저의 사이트 데이터 설정이나 저장 형식을 확인해 주세요.');
   }
-  const migrated = withIds(records).map(record => {
+  const migrated = withIds(records).map(repairNovemberRecord).map(record => {
     if (!record.referenceOnly && diaryAppointmentTitle(record.memo) === '임신권차장저녁회식' &&
         /(?:12월\s*4일|일정\s*등록)/.test(record.memo)) {
       const appointment = {date: '2026-12-04', title: '임신권 차장 저녁 회식', time: '', timePending: true};
@@ -6077,7 +6113,7 @@ const spokenHours = new Map([
   ['일곱', 7], ['여덟', 8], ['아홉', 9], ['열', 10], ['열한', 11], ['열두', 12],
 ]);
 
-const diaryClockPattern = /(^|[^가-힣\d])(?:(오전|오후|아침|저녁|밤|새벽)\s*)?(?:(\d{1,2}):([0-5]\d)(?!\d)|(\d{1,2}|열\s*[한두]|다섯|여섯|일곱|여덟|아홉|[한두세네열]|십[일이]?|[일이삼사오육칠팔구])\s*시(?!간)(?:\s*(반|\d{1,2}\s*분|[영공일이삼사오육칠팔구십]+\s*분))?)/gu;
+const diaryClockPattern = /(^|[^가-힣\d]|(?<=\d일))(?:(오전|오후|아침|저녁|밤|새벽)\s*)?(?:(\d{1,2}):([0-5]\d)(?!\d)|(\d{1,2}|열\s*[한두]|다섯|여섯|일곱|여덟|아홉|[한두세네열]|십[일이]?|[일이삼사오육칠팔구])\s*시(?!간)(?:\s*(반|\d{1,2}\s*분|[영공일이삼사오육칠팔구십]+\s*분))?)/gu;
 
 function diaryClock(memoText) {
   for (const match of memoText.normalize('NFKC').matchAll(diaryClockPattern)) {
@@ -6184,6 +6220,10 @@ function recordOrder(a, b) {
 }
 
 function compactRecordText(record) {
+  if (record.novemberTimeReviewed) {
+    const label = novemberRecordDetails(record)?.label;
+    if (label) return label;
+  }
   const memoText = record.memo.trim().replace(/\s+/g, ' ');
   if (memoText) return memoText;
   if (record.fitness?.type || recordedWeight(record) !== null) {
