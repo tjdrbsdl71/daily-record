@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-11-30-december-roster">
+<meta name="app-revision" content="2026-11-30-workout-calendar-facilities">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -236,8 +236,7 @@ main{box-sizing:border-box;height:100vh;height:100dvh;display:flex;flex-directio
 #calorie-notice::backdrop{background:#15233588}
 #calorie-notice-value{display:block;font-size:clamp(2.5rem,13.2vw,4rem);line-height:1.15}
 #calorie-notice[data-over] #calorie-notice-value,#calorie-notice[data-over] #calorie-notice-message{color:#a51e23}
-#app-top button[aria-current=page],#app-menus button[aria-current=page]{background:#1759a0;color:white}
-#app-top .app-quick button:not([aria-current=page]){background:white;color:#17304b}
+#app-menus button[aria-current=page]{background:#1759a0;color:white}
 #app-today-list li{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 #app-today-list button,#home-hidden-toggle{width:auto;min-height:36px;margin:0;padding:3px 8px;font-size:0.82rem}
 #app-today-list .completed-label{color:#18633a;font-weight:700}
@@ -280,7 +279,7 @@ textarea,input,select{background:#fcfdff;color:#24384c}
 input[type=checkbox]{accent-color:#397ab0}
 button{background:#376f9d;color:#fff}
 button:disabled{opacity:.57}
-#app-top button[aria-current=page],#app-menus button[aria-current=page],#home-tabs button[aria-current=page]{background:#d5e9fc;color:#204c76}
+#app-menus button[aria-current=page],#home-tabs button[aria-current=page]{background:#d5e9fc;color:#204c76}
 #home-tabs{background:#fff;border-color:var(--app-border)}
 #home-tabs button{border-radius:15px}
 .calendar-day,.app-menu-button{border-color:var(--app-border);border-radius:12px}
@@ -315,6 +314,17 @@ html{font-size:110%}
 .management-summary{display:flex;gap:5px 14px;flex-wrap:wrap;margin:8px 0;font-size:.9rem;color:#294761}
 #card-overview button.card-summary{width:100%;text-align:left}
 #card-overview button.card-summary span{display:block;margin-top:4px;font-weight:400}
+#app-top .app-quick button{border:1px solid var(--quick-border);background:var(--quick-bg);color:var(--quick-fg);white-space:nowrap;padding-inline:2px}
+#app-top #app-voice{--quick-bg:#124a91;--quick-fg:#fff;--quick-border:#124a91;font-weight:750}
+#app-top #app-menu-toggle{--quick-bg:#eef0f3;--quick-fg:#26374a;--quick-border:#c4ccd6}
+#app-top #app-write{--quick-bg:#e3f4e9;--quick-fg:#185839;--quick-border:#b0d8bf}
+#app-top #app-photo{--quick-bg:#f0e9fb;--quick-fg:#52327a;--quick-border:#cdbce9}
+#app-top .app-quick button[aria-current=page]{box-shadow:inset 0 0 0 2px currentColor}
+#home-tabs button[aria-current=page]{background:#edf5fd;color:#0756aa;font-weight:750}
+button[data-record-action=edit]{background:#e5f0ff;color:#17497e}
+button[data-record-action=delete]{background:#fbe8eb;color:#8a253c}
+button[data-record-action=quiet]{background:#eef0f3;color:#354354}
+#save:not(:disabled){background:#124a91;color:#fff}
 @media(max-width:355px){#app-top .app-quick button{font-size:.69rem}}
 </style>
 </head>
@@ -910,21 +920,25 @@ html{font-size:110%}
 <button id="schedule-save" type="submit">일정 저장</button>
 <button id="schedule-cancel" type="button" hidden>일정 수정 취소</button>
 </form>
-<details><summary>체육센터 재등록 · 일정 사진</summary>
+<details><summary>체육센터 휴관·재등록 · 근무표 사진</summary>
 <label for="schedule-photo-reference">일정 사진 선택</label><input id="schedule-photo-reference" type="file" accept="image/*">
 <img id="schedule-photo-preview" class="card-photo" alt="입력 참고용 일정 사진" hidden>
 <form id="registration-form">
 <h3>남구국민체육센터 1관 재등록</h3>
 <label for="registration-month">일정표 기준 월</label><input id="registration-month" type="month" required>
-<div class="inline-actions"><button type="button" id="registration-read">사진에서 날짜 읽기</button></div>
+<div class="inline-actions"><button type="button" id="registration-read">사진에서 체육센터 날짜 읽기</button></div>
 <div class="fields">
 <div><label for="registration-swim-start">수영 시작</label><input id="registration-swim-start" type="date"></div>
 <div><label for="registration-swim-end">수영 종료 (선택)</label><input id="registration-swim-end" type="date"></div>
 <div><label for="registration-gym-start">헬스 시작</label><input id="registration-gym-start" type="date"></div>
 <div><label for="registration-gym-end">헬스 종료 (선택)</label><input id="registration-gym-end" type="date"></div>
 </div>
+<label for="registration-swim-closed">수영장 휴관일 (일만 쉼표로 구분)</label>
+<input id="registration-swim-closed" placeholder="예: 1, 15">
+<label for="registration-gym-closed">헬스장 휴관·휴장일 (일만 쉼표로 구분)</label>
+<input id="registration-gym-closed" placeholder="예: 3, 24">
 <label class="calendar-check"><input type="checkbox" id="registration-confirm" required> 사진과 날짜·종목을 확인했습니다</label>
-<button type="submit">확인한 재등록 일정 저장</button>
+<button type="submit">확인한 체육센터 일정 저장</button>
 <p id="registration-status" role="status"></p>
 </form>
 <form id="roster-form">
@@ -1417,7 +1431,7 @@ function readRecords() {
   } catch {
     throw new Error('저장된 기록을 읽을 수 없습니다. 브라우저의 사이트 데이터 설정이나 저장 형식을 확인해 주세요.');
   }
-  const migrated = withIds(records).map(repairNovemberRecord).map(record => {
+  const migrated = withIds(records).map(repairNovemberRecord).map(repairSpokenWorkout).map(record => {
     if (!record.referenceOnly && diaryAppointmentTitle(record.memo) === '임신권차장저녁회식' &&
         /(?:12월\s*4일|일정\s*등록)/.test(record.memo)) {
       const appointment = {date: '2026-12-04', title: '임신권 차장 회식', time: '', timePending: true, periodLabel: '저녁'};
@@ -1569,6 +1583,7 @@ function renderRecordArticle(record, amounts) {
   content.textContent = record.memo;
   const edit = document.createElement('button');
   edit.textContent = '수정';
+  edit.dataset.recordAction = 'edit';
   edit.onclick = () => {
     if (editorSaving) return;
     if (voiceInput?.button === voice) {
@@ -1604,6 +1619,7 @@ function renderRecordArticle(record, amounts) {
   };
   const remove = document.createElement('button');
   remove.textContent = '삭제';
+  remove.dataset.recordAction = 'delete';
   remove.onclick = async () => {
     if (!confirm('삭제할까요?')) return;
     try {
@@ -1743,9 +1759,11 @@ function voiceMemoKey(text) {
 
 async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', startedAt} = {}) {
   if (editorSaving || foodPhotoBusy) return;
+  const editorText = memo.value.trim();
+  const cleanMemo = workoutMemo(editorText);
   updateAnalysis();
   const previousId = editingId;
-  const draft = {date: date.value, category: category.value, memo: memo.value.trim()};
+  const draft = {date: date.value, category: cleanMemo !== editorText && !categoryOverride ? classifyDiary(cleanMemo) : category.value, memo: cleanMemo};
   if (byId('reference-record').checked) draft.referenceOnly = true;
   if (byId('entry-shared-meal').checked) draft.sharedMeal = true;
   if (categoryWasChosen) draft.categoryManual = true;
@@ -1782,7 +1800,7 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
   if (type || bodyWeight.value) {
     draft.fitness = {
       ...(type ? {type} : {}),
-      ...(exerciseMinutes.value ? {minutes} : {}),
+      ...(exerciseMinutes.value ? {minutes, ...(!previousId ? {minutesManual: true} : {})} : {}),
       ...(type && exerciseIntensity.value !== '' ? {intensity: Number(exerciseIntensity.value)} : {}),
       ...(bodyWeight.value ? {weight} : {}),
       ...(type === '실내자전거' && resistance.value ? {resistance: resistance.valueAsNumber} : {}),
@@ -1901,6 +1919,13 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
           const parsed = speechDate(cleanSpokenRecord(draft.memo), draft.date, spokenDay);
           if (parsed.text !== cleanSpokenRecord(draft.memo) &&
               speechDate(cleanSpokenRecord(original.memo), original.date, spokenDay).day !== parsed.day) draft.date = parsed.day;
+        }
+        if (draft.fitness?.minutes === original.fitness?.minutes && draft.fitness && changedMemo && !original.fitness?.minutesManual) {
+          const inferred = workoutFields(draft.memo);
+          if (inferred?.type === draft.fitness.type) draft.fitness.minutes = inferred.minutes;
+        }
+        if (draft.fitness && (original.fitness?.minutesManual || exerciseMinutes.value && minutes !== original.fitness?.minutes)) {
+          draft.fitness.minutesManual = true;
         }
         withWorkoutCalories(draft, records, original);
         const updated = {...original, ...draft};
@@ -6203,7 +6228,7 @@ function speechActivity(source, fallback, relativeBase) {
 
 function prepareSpeechRecords(draft, raw, spokenDay, selectedTime) {
   const source = raw.trim();
-  const clauses = source.split(/\s+(?:그리고|그다음에|그다음)\s+|(?<=[.!?。！？])\s+|[,，]\s+(?=담배|걷기|수영|팔굽혀펴기|뒤꿈치|실내자전거|스크린골프|병원)/u).filter(Boolean);
+  const clauses = workoutMemo(source).split(/\s+(?:그리고|그다음에|그다음)\s+|(?<=[.!?。！？])\s+|[,，]\s+(?=담배|걷기|수영|팔굽혀펴기|뒤꿈치|실내자전거|스크린골프|병원)/u).filter(Boolean);
   const firstDay = speechDate(cleanSpokenRecord(source), draft.date, spokenDay).day;
   const prepare = clause => {
     const time = memoClock(clause);
@@ -6212,7 +6237,7 @@ function prepareSpeechRecords(draft, raw, spokenDay, selectedTime) {
   };
   const activities = clauses.map(prepare);
   return activities.length > 1 && activities.every(activity => activity.category !== '기타')
-    ? activities : [prepare(source)];
+    ? activities : [prepare(workoutMemo(source))];
 }
 
 function cleanSpokenRecord(text) {
@@ -6316,7 +6341,9 @@ function newTimedRecord(record, savedAt = new Date()) {
   const {time, ...data} = record;
   const activity = activityClock(record);
   const meal = mealSlotDetails(record);
-  const saved = withRecordTimes({...data, ...(activity ? {time: activity} : {}), savedAt: savedAt.toISOString()}, savedAt);
+  const fallback = record.category !== '일정' && !record.diaryAppointment && !record.referenceOnly ? kstStamp(savedAt).time : '';
+  const saved = withRecordTimes({...data, ...(activity ? {time: activity} : fallback ? {eventTime: fallback} : {}),
+    savedAt: savedAt.toISOString()}, savedAt);
   if (meal?.brief) saved.basicMealCalories = mealDefaults()[meal.slot];
   if (record.category === '식사' && !record.foodItems) saved.mealEstimateVersion = 2;
   return saved;
@@ -6328,7 +6355,9 @@ function recordInputInstant(record) {
 
 function withRecordTimes(record, input = recordInputInstant(record), preserveEventTime = true) {
   const createdAt = input?.toISOString();
-  const eventTime = (preserveEventTime ? recordClock(record) : activityClock(record)) || undefined;
+  const inputTime = input && record.category !== '일정' && !record.diaryAppointment && !record.referenceOnly
+    ? kstStamp(input).time : '';
+  const eventTime = (preserveEventTime ? recordClock(record) : activityClock(record) || inputTime) || undefined;
   if (record.createdAt === createdAt && record.eventTime === eventTime) return record;
   const result = {...record};
   if (createdAt) result.createdAt = createdAt;
@@ -6380,7 +6409,7 @@ function compactRecordText(record) {
     const label = novemberRecordDetails(record)?.label;
     if (label) return label;
   }
-  const memoText = record.memo.trim().replace(/\s+/g, ' ');
+  const memoText = workoutMemo(record.memo.trim()).replace(/\s+/g, ' ');
   if (memoText) return memoText;
   if (record.fitness?.type || recordedWeight(record) !== null) {
     return [record.fitness?.type, Number.isFinite(record.fitness?.minutes) ? hulaTimeText(record.fitness.minutes) : '',
@@ -6642,6 +6671,12 @@ function pastActivity(record) {
     if (record.farm.done || record.farm.minutes > 0) return {label: '농사 작업', kind: 'farm-work', work: true};
     return null;
   }
+  const workout = record.category === '운동' && !record.diaryAppointment &&
+    (record.fitness?.type && record.fitness.minutes > 0 ? record.fitness : workoutFields(record.memo) ?? repActivity(record.memo));
+  if (workout) {
+    const type = workout.type === '기타' ? '운동' : workout.type ?? workout.name;
+    return {label: type + ' 완료', kind: type === '수영' ? 'swim-plan' : type === '헬스' ? 'gym-plan' : 'workout'};
+  }
   const memo = record.memo.normalize('NFKC').trim();
   const clauses = memo.split(/\n+|(?<=[.!?。！？])\s+|\s+(?:그리고|하지만|다만)\s+/u);
   const activities = clauses.map(clause => pastMemoActivity(record, clause.trim())).filter(Boolean);
@@ -6735,6 +6770,13 @@ function pastActivityDetails(item) {
   const heading = document.createElement('summary');
   heading.append(scheduleBadge('actual', (item.time ? item.time + ' · ' : '') + item.label));
   details.append(heading);
+  if (item.label.endsWith(' 완료')) {
+    for (const record of item.records) {
+      const minutes = savedWorkoutMinutes(record);
+      const {workout} = displayedRecordEnergy(record);
+      cardLines(details, [[minutes ? minutes + '분' : '', workout ? '−' + calorieNumber(workout) : ''].filter(Boolean).join(' · ')].filter(Boolean));
+    }
+  }
   details.append(...item.records.map(record => compactRecordRow(record, false, false)));
   return details;
 }
@@ -7110,23 +7152,47 @@ function energyWeight(date) {
   return energyWeights.findLast(item => item.date <= date)?.value ?? weightGoals().start;
 }
 
+function workoutMemo(text) {
+  const withoutCommand = text.replace(/[\s,.!?。！？]*(?:일정|달력)(?:에(?:도)?|도)\s*(?:넣어|추가해|등록해)\s*(?:줘|주세요|줘요)?[\s.!?。！？]*$/u, '').trim();
+  return withoutCommand !== text && (workoutFields(withoutCommand) || repActivity(withoutCommand)) ? withoutCommand : text;
+}
+
 function workoutDuration(text) {
-  const match = /(?<![\d가-힣.])(?:(\d+|한|두|세|네)\s*시간(?:\s*(반|\d+\s*분))?|(\d+)\s*분)/u.exec(text);
+  const durationText = text.normalize('NFKC').replace(diaryClockPattern, '$1 ');
+  const match = /(?<![\d가-힣.])(?:(\d+|한|두|세|네|[일이삼사오육칠팔구십]+)\s*시간(?:\s*(반|(?:\d+|[일이삼사오육칠팔구십]+|서른|마흔|쉰)\s*분))?|(\d+|[일이삼사오육칠팔구십]+|서른|마흔|쉰)\s*분)/u.exec(durationText);
   if (!match) return 0;
-  const minute = match[2] === '반' ? 30 : Number(match[2]?.replace(/\s*분$/, '') ?? match[3] ?? 0);
-  const total = (match[1] ? countValue(match[1]) * 60 : 0) + minute;
+  const minuteText = match[2]?.replace(/\s*분$/, '') ?? match[3];
+  const minute = minuteText === '반' ? 30 : speechNumbers[minuteText] ?? parseWon(minuteText ?? '');
+  const hours = match[1] ? speechNumbers[match[1]] ?? parseWon(match[1]) : 0;
+  const total = hours * 60 + minute;
   return total > 0 && total <= 1440 ? total : 0;
 }
 
 function workoutFields(text) {
   if (/예정|예약|하려고|안\s*(?:했|탔)|못\s*(?:했|탔)/.test(text)) return null;
   const clean = text.replace(/실내\s*자전거/g, '실내자전거').replace(/스크린\s*골프/g, '스크린골프');
-  const type = Object.keys(fitnessTypes).find(kind => kind !== '기타' && clean.includes(kind));
+  const type = Object.keys(fitnessTypes).find(kind => kind !== '기타' && clean.includes(kind)) ??
+    (/운동/.test(clean) ? '기타' : '');
   const minutes = type && workoutDuration(clean);
   if (!minutes) return null;
   const intensity = /격하게|고강도|힘들게|강하게/.test(clean) ? 2 : /가볍게|저강도|천천히/.test(clean) ? 0 : undefined;
   const resistance = type === '실내자전거' ? Number(/(?:저항|강도)\s*(\d{1,2})\s*단계/.exec(clean)?.[1] ?? 8) : undefined;
   return {type, minutes, ...(intensity === undefined ? {} : {intensity}), ...(resistance ? {resistance} : {})};
+}
+
+function repairSpokenWorkout(record) {
+  const fitness = record.fitness;
+  if (record.category !== '운동' || record.referenceOnly || !fitness || fitness.minutes !== 60 ||
+      fitness.minutesManual || Number.isFinite(fitness.activeKcal) ||
+      !/(?:한|1)\s*시간\s*(?:삼십|서른)\s*분/u.test(record.memo)) return record;
+  const corrected = workoutFields(record.memo);
+  if (corrected?.type !== fitness.type || corrected.minutes !== 90) return record;
+  const weight = fitness.weight ?? fitness.estimateWeight;
+  if (Number.isFinite(fitness.calories) &&
+      (!Number.isFinite(weight) || fitness.calories !== estimatedCalories(fitness, weight))) return record;
+  const updated = {...fitness, minutes: corrected.minutes};
+  if (Number.isFinite(weight)) updated.calories = estimatedCalories(updated, weight);
+  return {...record, fitness: updated, priorSpokenFitness: fitness};
 }
 
 function validGolfOutcome(value) {
@@ -8097,6 +8163,7 @@ async function syncDiarySchedules(records) {
   const today = todayDate();
   const candidates = records.flatMap(record => {
     if (novemberShopVisit(record) || expenseSubcategory(record, recordAmounts(record))) return [];
+    if (record.category === '운동') return [];
     const text = record.memo;
     const clauses = text.split(/\n+|(?<=[.!?。！？])\s+|\s+(?:그리고|그다음에)\s+/u);
     const entryDay = recordSavedStamp(record)?.day ?? record.date;
@@ -8244,6 +8311,9 @@ function scheduleButton(label, handler) {
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = label;
+  if (['숨기기', '닫기', '다시 표시'].includes(label)) button.dataset.recordAction = 'quiet';
+  if (label === '수정') button.dataset.recordAction = 'edit';
+  if (label === '삭제') button.dataset.recordAction = 'delete';
   button.onclick = handler;
   return button;
 }
@@ -8543,11 +8613,12 @@ scheduleForm.onsubmit = async event => {
         throw new Error('해당 날짜에 같은 종류의 일정이 이미 있습니다. 기존 일정을 수정해 주세요.');
       }
       if (editing) {
-        const {diarySource: source, groupedSources, timePending, timeManual, time, periodLabel} = state.events[index];
+        const {diarySource: source, groupedSources, timePending, timeManual, time, periodLabel, reportedActivityDates} = state.events[index];
         if (!entry.periodLabel && periodLabel) entry.periodLabel = periodLabel;
         if (entry.time && (timeManual || time !== entry.time)) entry.timeManual = true;
         if (timePending && !entry.time) entry.timePending = true;
         if (groupedSources) entry.groupedSources = groupedSources;
+        if (reportedActivityDates) entry.reportedActivityDates = reportedActivityDates.filter(day => scheduleOnDate(entry, day));
         for (const task of entry.tasks ?? []) {
           const old = state.events[index].tasks?.find(item => item.date === task.date &&
             scheduleTitleKey(item.title) === scheduleTitleKey(task.title));
@@ -8802,6 +8873,7 @@ function loadRegistrationFields() {
     const event = calendarEvents.find(item => item.kind === sport + '-renewal' && item.scheduleMonth === registrationMonth.value);
     byId('registration-' + sport + '-start').value = event?.date ?? '';
     byId('registration-' + sport + '-end').value = event?.end ?? '';
+    byId('registration-' + sport + '-closed').value = '';
   }
   registrationConfirm.checked = false;
 }
@@ -8840,6 +8912,47 @@ function registrationDates(text, month) {
   return result;
 }
 
+function facilityClosureDates(text, month) {
+  const result = {swim: [], gym: []};
+  const dates = {swim: new Set(), gym: new Set()};
+  const [year, selectedMonth] = month.split('-').map(Number);
+  if (!year || !selectedMonth) return result;
+  const lines = text.normalize('NFKC').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const headings = [...new Set(lines.flatMap(line => {
+    const heading = /^(20\d{2})\s*(?:년\s*|[./-])\s*(\d{1,2})\s*월?(?=\s|$)/u.exec(line);
+    return heading ? [Number(heading[1]) + '-' + Number(heading[2])] : [];
+  }))];
+  if (headings.length && (headings.length !== 1 || headings[0] !== year + '-' + selectedMonth)) return result;
+  for (const line of lines) {
+    const closure = /휴관|휴장/.exec(line);
+    if (!closure || /정상\s*운영|정상\s*개장|제외|취소|매주|매월|재등록/u.test(line)) continue;
+    const facility = line.slice(0, closure.index);
+    const sports = [/수영장|수영/u.test(facility) ? 'swim' : '',
+      /헬스장|헬스|체력단련/u.test(facility) ? 'gym' : ''].filter(Boolean);
+    if (!sports.length) continue;
+    const after = line.slice(closure.index + closure[0].length);
+    const before = facility.replace(/^.*?(?:수영장|수영|헬스장|헬스|체력단련실)\s*[:：]?\s*/u, '');
+    const tail = (/^\s*[.!。]?\s*$/.test(after) ? before : after)
+      .replace(/\b(20\d{2})[./-](\d{1,2})[./-](\d{1,2})\b/g, '$1년 $2월 $3일')
+      .replace(/\b(\d{1,2})[./](\d{1,2})\b/g, '$1월 $2일');
+    const dayList = /^(?:(?:일|일정|일자|날짜|기간|및\s*휴장)|[\s:：-])*(?:(20\d{2})\s*년\s*)?(?:(\d{1,2})\s*월\s*)?(\d{1,2}(?:\s*일?\s*[,，·]\s*\d{1,2})*)\s*일(?:\s*[~～–-]\s*(?:(\d{1,2})\s*월\s*)?(\d{1,2})\s*일)?\s*(?:\([월화수목금토일]\))?\s*$/u.exec(tail.trim());
+    if (!dayList) continue;
+    const [, explicitYear, startMonth, dateList, endMonth, endDay] = dayList;
+    if (explicitYear && Number(explicitYear) !== year ||
+        [startMonth, endMonth].some(value => value && Number(value) !== selectedMonth)) continue;
+    const numbers = [...dateList.matchAll(/\d+/g)].map(match => Number(match[0]));
+    if (endDay) {
+      if (numbers.length !== 1 || Number(endDay) < numbers[0]) continue;
+      const first = numbers[0];
+      for (let day = first + 1; day <= Number(endDay); day++) numbers.push(day);
+    }
+    if (!numbers.every(day => validScheduleDate(calendarDate(month, day)))) continue;
+    for (const sport of sports) numbers.forEach(day => dates[sport].add(day));
+  }
+  for (const sport of registrationSports) result[sport] = [...dates[sport]].sort((a, b) => a - b);
+  return result;
+}
+
 registrationMonth.value = todayDate().slice(0, 7);
 registrationMonth.onchange = loadRegistrationFields;
 registrationForm.oninput = event => {
@@ -8859,16 +8972,21 @@ byId('registration-read').onclick = async event => {
   button.disabled = submit.disabled = true;
   registrationProgress.update('일정표 인식 준비 중');
   try {
-    const candidates = registrationDates(await readPhotoText(file, percent => registrationProgress.update('체육센터 일정표 OCR 중', percent)), month);
+    const text = await readPhotoText(file, percent => registrationProgress.update('체육센터 일정표 OCR 중', percent));
+    const candidates = registrationDates(text, month);
+    const closures = facilityClosureDates(text, month);
     if (month !== registrationMonth.value || file !== byId('schedule-photo-reference').files[0]) return;
     for (const [sport, [start, end]] of Object.entries(candidates)) {
       byId('registration-' + sport + '-start').value = start;
       byId('registration-' + sport + '-end').value = end;
     }
     registrationConfirm.checked = false;
-    const found = Object.keys(candidates).length;
-    registrationStatus.textContent = found === 2 ? '완료 · 두 종목의 날짜를 사진과 대조한 뒤 확인해 주세요.' :
-      '일부 날짜가 불확실합니다. 사진에서 수영·헬스 재등록 날짜를 확인해 직접 입력해 주세요.';
+    for (const sport of registrationSports) {
+      byId('registration-' + sport + '-closed').value = closures[sport].join(', ');
+    }
+    registrationStatus.textContent = Object.keys(candidates).length || registrationSports.some(sport => closures[sport].length)
+      ? '읽은 휴관일과 재등록일을 사진과 대조해 주세요. 읽히지 않은 날짜는 직접 입력할 수 있습니다.'
+      : '명확한 날짜를 읽지 못했습니다. 사진을 확인하고 날짜를 직접 입력해 주세요.';
   } catch {
     registrationStatus.textContent = '사진을 읽지 못했습니다. 날짜 읽기 버튼으로 다시 시도하거나 날짜를 직접 입력해 주세요.';
   } finally {
@@ -8894,24 +9012,46 @@ registrationForm.onsubmit = async event => {
     }
     updates.push({kind: sport + '-renewal', date, end});
   }
-  if (!updates.length || !/^\d{4}-\d{2}$/.test(month)) {
-    registrationStatus.textContent = '기준 월과 재등록 날짜를 입력해 주세요.';
+  const closures = [];
+  for (const sport of registrationSports) {
+    const days = byId('registration-' + sport + '-closed').value.trim().split(/[\s,]+/).filter(Boolean);
+    for (const day of new Set(days)) {
+      const date = calendarDate(month, Number(day));
+      if (!/^\d{1,2}$/.test(day) || !validScheduleDate(date)) {
+        registrationStatus.textContent = '휴관일에는 기준 월에 있는 날짜만 입력해 주세요.';
+        return;
+      }
+      closures.push({kind: sport === 'swim' ? 'pool' : 'gym', date});
+    }
+  }
+  if ((!updates.length && !closures.length) || !/^\d{4}-\d{2}$/.test(month)) {
+    registrationStatus.textContent = '기준 월과 휴관일 또는 재등록 날짜를 입력해 주세요.';
     return;
   }
   submit.disabled = read.disabled = true;
-  registrationProgress.update('재등록 일정 저장 중');
+  registrationProgress.update('체육센터 일정 저장 중');
   try {
-    await withSchedule(state => {
+    const conflicts = await withSchedule(state => {
+      const conflicts = new Set();
+      for (const closure of closures) {
+        const slot = eventSlot(closure);
+        const existing = state.events.find(item => eventSlot(item) === slot);
+        if (!existing) state.events.push(newSchedule(closure.kind, closure.date));
+        else if (existing.kind !== closure.kind) conflicts.add(closure.date);
+      }
       for (const update of updates) {
         const existing = state.events.find(item => item.kind === update.kind && item.scheduleMonth === month);
         if (existing) Object.assign(existing, update);
         else state.events.push({...newSchedule(update.kind, update.date), ...update, scheduleMonth: month});
       }
       writeSchedule(state);
+      return [...conflicts];
     });
     await refreshSchedule();
     registrationConfirm.checked = false;
-    registrationProgress.finish('완료 · 확인한 재등록 일정을 저장했습니다.');
+    registrationProgress.finish(conflicts.length ?
+      '나머지 일정을 저장했습니다. 기존 정상 운영 일정과 겹친 날짜는 달력에서 확인해 주세요 · ' + conflicts.join(', ') :
+      '완료 · 확인한 체육센터 일정을 저장했습니다.');
   } catch (error) {
     registrationProgress.finish('저장 실패 · ' + error.message + ' 다시 저장해 주세요.');
   } finally {
