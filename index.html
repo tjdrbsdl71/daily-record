@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-11-29-calendar-titles">
+<meta name="app-revision" content="2026-11-30-workout-calendar">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -39,7 +39,8 @@ button:disabled{opacity:.6}
 .schedule-farm-visit,.schedule-farm-work{background:#d8ead1}
 #farm-alert{padding:10px;background:#fff3c4;border-radius:8px}
 .schedule-pool{background:#ccecf5}.schedule-gym{background:#e5d7f7}.schedule-gym-open{background:#d3efdb}
-.calendar-day .schedule-badge{box-sizing:border-box;max-width:100%;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;padding:1px 2px;font-size:clamp(0.6rem,2.86vw,0.75rem);line-height:1.25}
+.calendar-day .schedule-badge{box-sizing:border-box;max-width:100%;min-width:0;padding:1px 2px;font-size:clamp(0.6rem,2.86vw,0.75rem);line-height:1.25}
+.calendar-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;white-space:normal;word-break:keep-all;overflow-wrap:break-word}
 #shift-legend{display:flex;flex-wrap:wrap;gap:5px;padding:0;list-style:none}
 #schedule-task-dialog{width:min(90%,460px);border:1px solid #d7e4ef;border-radius:16px;background:#fff;color:#182d43;padding:16px;box-shadow:0 8px 36px #24486b33}
 #schedule-task-dialog::backdrop{background:#192e4770}
@@ -493,6 +494,8 @@ html{font-size:110%}
 <select id="exercise-type"></select>
 <label for="exercise-intensity">운동 강도</label>
 <select id="exercise-intensity"><option value="">선택 안 함</option><option value="0">가벼움</option><option value="1">보통</option><option value="2">높음</option></select>
+<div class="fields"><label>자전거 저항 단계<input id="exercise-resistance" type="number" min="1" max="99" step="1" placeholder="기본 8"></label>
+<label>운동 소모량 직접 지정 (kcal)<input id="exercise-active-kcal" type="number" min="0" max="15000" step="1"></label></div>
 <p id="calorie-preview" role="status" hidden></p>
 <div class="fields">
 <div><label for="exercise-minutes">운동 시간 (분)</label><input id="exercise-minutes" type="number" min="1" step="1" inputmode="numeric"></div>
@@ -1179,6 +1182,7 @@ function recordAmounts(record) {
   if (validCardUse(record.cardUse)) return cardCashFlow(record.cardUse);
   if (validHula(record.hula)) return hulaCashFlow(record.hula);
   if (validGolf(record.golf)) return golfCashFlow(record.golf);
+  if (validGolfOutcome(record.golfOutcome)) return golfOutcomeCash(record.golfOutcome);
   const flow = Number.isSafeInteger(record.receiptAmount) && record.receiptAmount > 0
     ? {income: 0, expense: record.receiptAmount} : analyze(record.memo, record.category);
   if (validInsurance(record.insurance)) flow.income = record.insurance.received;
@@ -1192,7 +1196,7 @@ function moneyText(amount) {
 }
 
 function sameFitness(a, b) {
-  return a?.type === b?.type && a?.minutes === b?.minutes && a?.weight === b?.weight && a?.intensity === b?.intensity;
+  return a?.type === b?.type && a?.minutes === b?.minutes && a?.weight === b?.weight && a?.intensity === b?.intensity && a?.resistance === b?.resistance && a?.activeKcal === b?.activeKcal;
 }
 
 function showFitnessFields(fitness) {
@@ -1202,6 +1206,8 @@ function showFitnessFields(fitness) {
   exerciseType.value = type;
   exerciseIntensity.value = fitness?.intensity ?? '';
   exerciseMinutes.value = fitness?.minutes ?? '';
+  byId('exercise-resistance').value = fitness?.resistance ?? '';
+  byId('exercise-active-kcal').value = fitness?.activeKcal ?? '';
   bodyWeight.value = fitness?.weight ?? '';
   fitnessDetails.open = Boolean(fitness);
 }
@@ -1213,7 +1219,7 @@ function updateAnalysis() {
     : analyze(text, categoryOverride ? category.value : '');
   if (!categoryOverride) {
     const type = exerciseType.value.trim();
-    category.value = /스크린\s*골프/.test(type) ? '스크린골프' :
+    category.value = /스크린\s*골프/.test(type) && classifyDiary(text, result) === '스크린골프' ? '스크린골프' :
       type ? '운동' : bodyWeight.value ? '체중' : text ? classifyDiary(text, result) : '일상';
   }
   renderCaloriePreview();
@@ -1292,7 +1298,9 @@ function validFoodItems(items) {
 function validRecord(record) {
   return record && typeof record.date === 'string' &&
     typeof record.category === 'string' && typeof record.memo === 'string' &&
-    (record.golf === undefined || validGolf(record.golf)) && (record.hula === undefined || validHula(record.hula)) &&
+    (record.golf === undefined || validGolf(record.golf)) &&
+    (record.golfOutcome === undefined || validGolfOutcome(record.golfOutcome)) &&
+    (record.hula === undefined || validHula(record.hula)) &&
     (record.cardUse === undefined || validCardUse(record.cardUse)) &&
     (record.vehicle === undefined || validVehicle(record.vehicle)) &&
     (record.farm === undefined || validFarm(record.farm)) &&
@@ -1427,9 +1435,10 @@ function setEditor(record) {
   categoryOverride = Boolean(record);
   categoryWasChosen = Boolean(record?.categoryManual);
   if (record) memo.value = record.memo;
-  showFitnessFields(record?.fitness);
+  const fitness = record?.fitness ?? (record && isWorkoutRecord(record) ? workoutFields(record.memo) : null);
+  showFitnessFields(fitness);
   trackingFields(record);
-  byId('entry-extra').open = false;
+  byId('entry-extra').open = Boolean(fitness?.type);
   byId('entry-category-options').open = false;
   byId('entry-voice-controls').hidden = true;
   updateQuickSelection();
@@ -1637,6 +1646,11 @@ function renderRecordArticle(record, amounts) {
     cardLines(article, ['운동 시각 ' + start.time + '–' + (start.day === end.day ? '' : end.day + ' ') + end.time + ' KST']);
   }
   if (record.memo) article.append(content);
+  if (record.golfActivityMemo && !record.voiceOriginal) cardLines(article, ['연결 활동 · ' + record.golfActivityMemo]);
+  if (record.fitness?.type === '실내자전거' || workoutFields(record.memo)?.type === '실내자전거') {
+    cardLines(article, ['자전거 저항 ' + (record.fitness?.resistance ?? workoutFields(record.memo)?.resistance ?? 8) +
+      '단계 · 기기별 차이를 감안한 추정치']);
+  }
   const entered = recordSavedStamp(record);
   const actual = recordClockLabel(record);
   cardLines(article, [
@@ -1704,6 +1718,12 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
   const invalidMinutes = !exerciseMinutes.validity.valid ||
     Boolean(exerciseMinutes.value && !Number.isSafeInteger(minutes));
   const missingType = Boolean(exerciseMinutes.value && !type);
+  const resistance = byId('exercise-resistance');
+  const activeKcal = byId('exercise-active-kcal');
+  if (!resistance.validity.valid || !activeKcal.validity.valid) {
+    report('자전거 저항과 직접 입력한 칼로리 값을 확인해 주세요.', true);
+    return;
+  }
   if (invalidMinutes || missingType || !bodyWeight.validity.valid) {
     report('운동 시간은 운동 종류와 함께 분 단위로, 체중은 kg 단위로 입력해 주세요.', true);
     byId('entry-extra').open = true;
@@ -1717,6 +1737,8 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
       ...(exerciseMinutes.value ? {minutes} : {}),
       ...(type && exerciseIntensity.value !== '' ? {intensity: Number(exerciseIntensity.value)} : {}),
       ...(bodyWeight.value ? {weight} : {}),
+      ...(type === '실내자전거' && resistance.value ? {resistance: resistance.valueAsNumber} : {}),
+      ...(type && activeKcal.value ? {activeKcal: activeKcal.valueAsNumber} : {}),
     };
   }
   if (!trackingDraft(draft)) {
@@ -1766,6 +1788,22 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
         const candidates = prepareSpeechRecords(draft, draft.memo, todayDate(), recordTimeField.value);
         if (candidates.length > 1) drafts = candidates.map(({voiceOriginal, ...item}) => item);
       }
+      if (!previousId) drafts = drafts.flatMap(item => {
+        const split = splitGolfActivity(item);
+        const legacyMatch = split.length > 1 && records.some(record => !record.golfLink &&
+          record.category === '스크린골프' && record.date === item.date &&
+          activityClock(record) === activityClock(item) && voiceMemoKey(record.memo) === voiceMemoKey(item.memo));
+        return legacyMatch ? [] : split;
+      });
+      drafts = drafts.map(item => {
+        const inferred = ['운동', '스크린골프'].includes(item.category) && !item.golfOutcome
+          ? workoutFields(item.memo) : null;
+        if (!inferred && item.fitness?.type !== '실내자전거') return item;
+        const fitness = {...inferred, ...item.fitness};
+        if (fitness.type === '실내자전거') fitness.resistance ??= 8;
+        return {...item, fitness, category: item.category === '스크린골프' ? '운동' : item.category};
+      });
+      if (previousId) Object.assign(draft, drafts[0]);
       const unique = new Set();
       const pending = drafts.map(item => placeFutureDiaryNote(item, kstStamp(savedAt).day)).filter(item => {
         const identity = JSON.stringify([item.date, voiceMemoKey(item.memo), item.fitness, item.tobacco]);
@@ -1775,7 +1813,8 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
           throw new Error('이미 저장한 음식 사진입니다.');
         }
         return previousId || !records.some(record => {
-          if (record.date !== item.date || activityClock(record) !== activityClock(item)) return false;
+          if (record.date !== item.date || activityClock(record) !== activityClock(item) ||
+              (record.golfLink || item.golfLink) && record.golfLink !== item.golfLink) return false;
           if (record.foodItems && item.foodItems) return confirmedFoodKey(record.foodItems) === confirmedFoodKey(item.foodItems);
           return voiceMemoKey(record.memo) === voiceMemoKey(item.memo) &&
             sameFitness(record.fitness, item.fitness) && sameTracking(record, item);
@@ -1818,6 +1857,10 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
         withWorkoutCalories(draft, records, original);
         const updated = {...original, ...draft};
         delete updated.automaticBreakfast;
+        if (validGolfOutcome(original.golfOutcome) && original.memo !== draft.memo) {
+          const parsed = /(?:수익|손실)\s*([\d,]+)\s*원/u.exec(draft.memo);
+          if (parsed) updated.golfOutcome = {...original.golfOutcome, net: parseWon(parsed[1]) * (parsed[0].startsWith('손실') ? -1 : 1)};
+        }
         const meal = mealSlotDetails(updated);
         if (meal?.brief && !mealSlotDetails(original, true)?.brief && !Number.isInteger(original.basicMealCalories)) {
           updated.basicMealCalories = mealDefaults()[meal.slot];
@@ -2905,6 +2948,8 @@ const fitnessTypes = {
   '실내자전거': [3.5, 6.8, 8.8],
   '러닝머신': [3.5, 6, 9.8],
   '걷기': [2.8, 3.8, 5.5],
+  '헬스': [3, 4.5, 6],
+  '스크린골프': [2.5, 3.5, 4.5],
   '기타': [2.5, 4, 6],
 };
 const fitnessIntensities = ['가벼움', '보통', '높음'];
@@ -2974,30 +3019,38 @@ function kg(value) {
 
 function estimatedCalories(fitness, weight) {
   const metValues = Object.hasOwn(fitnessTypes, fitness.type) ? fitnessTypes[fitness.type] : fitnessTypes['기타'];
-  const met = metValues[fitness.intensity];
+  const met = metValues[workoutIntensity(fitness.type, fitness.intensity, fitness.resistance)];
   if (!met || !fitness.minutes) return null;
   return Math.round(met * 3.5 * weight / 200 * fitness.minutes);
 }
 
 function withWorkoutCalories(draft, records, original) {
   const fitness = draft.fitness;
-  if (!fitness || !fitness.type || !fitness.minutes || !Number.isInteger(fitness.intensity)) return;
+  if (!fitness?.type || !fitness.minutes) return;
   if (original?.date === draft.date && sameFitness(original.fitness, fitness) &&
       Number.isFinite(original.fitness.calories)) {
     fitness.calories = original.fitness.calories;
+    if (original.fitness.estimateWeight) fitness.estimateWeight = original.fitness.estimateWeight;
     return;
   }
   const latest = dailyWeights(original ? records.filter(record => record.id !== original.id) : records)
     .findLast(day => day.date <= draft.date);
-  const estimate = estimatedCalories(fitness, fitness.weight ?? latest?.value ?? weightGoals().start);
-  if (estimate !== null) fitness.calories = estimate;
+  const weight = fitness.weight ?? latest?.value ?? weightGoals().start;
+  const estimate = estimatedCalories(fitness, weight);
+  if (estimate !== null) {
+    fitness.calories = estimate;
+    fitness.estimateWeight = weight;
+  }
 }
 
 function renderCaloriePreview() {
   const fitness = {
-    type: exerciseType.value,
-    minutes: exerciseMinutes.valueAsNumber,
-    intensity: exerciseIntensity.value === '' ? undefined : Number(exerciseIntensity.value),
+    ...workoutFields(memo.value),
+    ...(exerciseType.value ? {type: exerciseType.value} : {}),
+    ...(exerciseMinutes.value ? {minutes: exerciseMinutes.valueAsNumber} : {}),
+    ...(exerciseIntensity.value !== '' ? {intensity: Number(exerciseIntensity.value)} : {}),
+    ...(byId('exercise-resistance').value ? {resistance: byId('exercise-resistance').valueAsNumber} : {}),
+    ...(byId('exercise-active-kcal').value ? {activeKcal: byId('exercise-active-kcal').valueAsNumber} : {}),
     weight: bodyWeight.valueAsNumber || undefined,
   };
   if (exerciseMinutes.validity.valid && bodyWeight.validity.valid && date.value) {
@@ -3005,8 +3058,11 @@ function renderCaloriePreview() {
       dashboardRecords.find(record => record.id === editingId));
   }
   const preview = byId('calorie-preview');
-  preview.hidden = !Number.isFinite(fitness.calories);
-  preview.textContent = preview.hidden ? '' : '예상 소모 · ' + currency.format(fitness.calories) + 'kcal (운동 강도와 체중 기준)';
+  const weight = fitness.weight ?? energyWeight(date.value);
+  const calories = activeCalories({date: date.value, memo: memo.value, category: '운동', fitness}, weight);
+  preview.hidden = !calories && !Number.isFinite(fitness.activeKcal);
+  preview.textContent = preview.hidden ? '' : '운동 소모 · ' + currency.format(calories) + 'kcal' +
+    (Number.isFinite(fitness.activeKcal) ? ' (직접 지정)' : ' (추정치)');
 }
 
 function drawWeightChart() {
@@ -3401,17 +3457,19 @@ function golfSummary(title, records) {
   heading.textContent = title;
   card.append(heading);
   let wins = 0;
+  let ranked = 0;
   let profit = 0;
   let loss = 0;
   let pending = 0;
-  for (const {golf} of records) {
-    if (golf.myRank === 1) wins++;
-    const {net, pending: due} = golfCashFlow(golf);
+  for (const record of records) {
+    if (record.golf?.myRank === 1) wins++;
+    if (record.golf?.myRank) ranked++;
+    const {net, pending: due} = validGolf(record.golf) ? golfCashFlow(record.golf) : golfOutcomeCash(record.golfOutcome);
     profit += Math.max(0, net);
     loss += Math.max(0, -net);
     pending += due;
   }
-  const winRate = records.length ? new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 1}).format(wins / records.length * 100) : '0';
+  const winRate = records.length ? new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 1}).format(ranked ? wins / ranked * 100 : 0) : '0';
   for (const text of ['게임 ' + records.length + '회 · 1등 ' + wins + '회 · 승률 ' + winRate + '%',
     '순수익 ' + moneyText(profit) + ' · 순손실 ' + moneyText(loss),
     '손익 합계 ' + moneyText(profit - loss), '미정산 ' + moneyText(pending)]) {
@@ -3424,11 +3482,12 @@ function golfSummary(title, records) {
 
 function renderGolf(records) {
   golfRecords = records.filter(record => validGolf(record.golf));
+  const ledger = records.filter(record => validGolf(record.golf) || validGolfOutcome(record.golfOutcome));
   const month = golfMonth.value || todayDate().slice(0, 7);
   const year = golfYear.value || todayDate().slice(0, 4);
   byId('golf-totals').replaceChildren(
-    golfSummary(month, golfRecords.filter(record => record.date.slice(0, 7) === month)),
-    golfSummary(year + '년', golfRecords.filter(record => record.date.slice(0, 4) === year)));
+    golfSummary(month, ledger.filter(record => record.date.slice(0, 7) === month)),
+    golfSummary(year + '년', ledger.filter(record => record.date.slice(0, 4) === year)));
   const latest = priorGolfResults();
   const banner = byId('golf-streak');
   banner.hidden = !latest.last;
@@ -5184,7 +5243,9 @@ function ledgerGroup(record, flow) {
 }
 
 function isWorkoutRecord(record) {
+  if (record.referenceOnly || validGolfOutcome(record.golfOutcome)) return false;
   if (validGolf(record.golf)) return true;
+  if (record.category === '스크린골프' && workoutFields(record.memo)) return true;
   if (record.fitness?.type || record.category === '운동') return true;
   if (!record.categoryManual && repActivity(record.memo)) return true;
   return !record.categoryManual && !/예정|예약|휴관|운동복|운동화/.test(record.memo) &&
@@ -5195,8 +5256,7 @@ function savedWorkoutMinutes(record) {
   if (validGolf(record.golf)) return hulaDuration(record.golf.start, record.golf.end);
   if (Number.isFinite(record.fitness?.minutes)) return record.fitness.minutes;
   if (!isWorkoutRecord(record)) return 0;
-  const match = /(?<![\d.])(?:(\d+)\s*시간(?:\s*(\d+)\s*분)?|(\d+)\s*분)/u.exec(record.memo);
-  return match ? Number(match[1] ?? 0) * 60 + Number(match[2] ?? match[3] ?? 0) : 0;
+  return workoutDuration(record.memo);
 }
 
 function unifiedSummary(records) {
@@ -5215,6 +5275,7 @@ function unifiedSummary(records) {
     if (isHospital(record)) totals.hospital += flow.expense;
     totals.insurance += insuranceAmount(record, flow);
     if (validGolf(record.golf)) totals.golf += golfCashFlow(record.golf).net;
+    else if (validGolfOutcome(record.golfOutcome)) totals.golf += golfOutcomeCash(record.golfOutcome).net;
     if (validHula(record.hula)) totals.hula += hulaNet(record.hula);
     if (isWorkoutRecord(record)) {
       totals.workouts++;
@@ -5307,10 +5368,13 @@ function renderUnifiedHome() {
 function scheduleTaskDetails(event, label) {
   return scheduleButton(label, () => {
     const dialog = byId('schedule-task-dialog');
-    byId('schedule-task-title').textContent = displayScheduleTitle(event);
+    byId('schedule-task-title').textContent = scheduleTitleWithPeople(event);
     const details = byId('schedule-task-dates');
     details.replaceChildren();
-    cardLines(details, event.tasks.map(task => task.date.slice(5).replace('-', '월 ') + '일 · ' + task.title));
+    cardLines(details, [event.date + (scheduleEnd(event) === event.date ? '' : ' ~ ' + scheduleEnd(event)),
+      ...event.tasks.flatMap(task => [task.date.slice(5).replace('-', '월 ') + '일 · ' + task.title + (task.completedAt ? ' · 완료' : ''),
+        ...unifiedRecords.filter(record => task.recordIds?.includes(record.id) &&
+          scheduleTitleKey(record.memo) !== scheduleTitleKey(task.title)).map(record => record.memo)])]);
     dialog.showModal();
   });
 }
@@ -6060,15 +6124,8 @@ function speechActivity(source, fallback, relativeBase) {
   const body = text.replace(/^지금\s+/, '').trim();
   const reps = repActivity(body, true);
   if (reps) return {date: day, category: '운동', memo: reps.name + ' ' + reps.count + '회'};
-  const exercise = /^(실내\s*자전거|러닝머신|걷기|수영)\s*(한|두|세|\d+)\s*(시간|분)\s*(?:탔어|탔어요|했어|했어요|했습니다|걸었어|걸었어요)?[.!?]?$/u.exec(body);
-  if (exercise) {
-    const type = exercise[1].replace(/\s+/g, '');
-    const value = {한: 1, 두: 2, 세: 3}[exercise[2]] ?? Number(exercise[2]);
-    const minutes = value * (exercise[3] === '시간' ? 60 : 1);
-    if (Number.isSafeInteger(minutes) && minutes > 0 && minutes <= 1440) {
-      return {date: day, category: '운동', memo: type + ' ' + value + exercise[3], fitness: {type, minutes}};
-    }
-  }
+  const fitness = ['운동', '스크린골프'].includes(category) ? workoutFields(body) : null;
+  if (fitness) return {date: day, category, memo: clean, fitness};
   const tobacco = /^담배\s*(?:(\d+)\s*(갑|보루|개)\s*,?\s*)?([\d,영공일이삼사오육칠팔구천백십억만\s]+)원\s*(?:어치\s*)?(?:구입|구매|샀어|샀어요|결제|지출)[.!?]?$/u.exec(body);
   if (tobacco) {
     const cost = parseWon(tobacco[3]);
@@ -6498,7 +6555,9 @@ function maybeWarnGolf(event) {
 }
 
 function pastActivity(record) {
-  if (validGolf(record.golf)) return {label: '스크린골프', kind: 'golf-plan'};
+  if (validGolf(record.golf) || record.fitness?.type === '스크린골프' && record.fitness.minutes > 0) {
+    return {label: '스크린골프', kind: 'golf-plan'};
+  }
   if (validHula(record.hula)) return {label: '전투 훌라', kind: 'hula-plan'};
   if (validFarm(record.farm)) {
     if (record.farm.kind === 'visit') return {label: '시골 방문', kind: 'farm-visit'};
@@ -6971,19 +7030,78 @@ function energyWeight(date) {
   return energyWeights.findLast(item => item.date <= date)?.value ?? weightGoals().start;
 }
 
+function workoutDuration(text) {
+  const match = /(?<![\d가-힣.])(?:(\d+|한|두|세|네)\s*시간(?:\s*(반|\d+\s*분))?|(\d+)\s*분)/u.exec(text);
+  if (!match) return 0;
+  const minute = match[2] === '반' ? 30 : Number(match[2]?.replace(/\s*분$/, '') ?? match[3] ?? 0);
+  const total = (match[1] ? countValue(match[1]) * 60 : 0) + minute;
+  return total > 0 && total <= 1440 ? total : 0;
+}
+
+function workoutFields(text) {
+  if (/예정|예약|하려고|안\s*(?:했|탔)|못\s*(?:했|탔)/.test(text)) return null;
+  const clean = text.replace(/실내\s*자전거/g, '실내자전거').replace(/스크린\s*골프/g, '스크린골프');
+  const type = Object.keys(fitnessTypes).find(kind => kind !== '기타' && clean.includes(kind));
+  const minutes = type && workoutDuration(clean);
+  if (!minutes) return null;
+  const intensity = /격하게|고강도|힘들게|강하게/.test(clean) ? 2 : /가볍게|저강도|천천히/.test(clean) ? 0 : undefined;
+  const resistance = type === '실내자전거' ? Number(/(?:저항|강도)\s*(\d{1,2})\s*단계/.exec(clean)?.[1] ?? 8) : undefined;
+  return {type, minutes, ...(intensity === undefined ? {} : {intensity}), ...(resistance ? {resistance} : {})};
+}
+
+function validGolfOutcome(value) {
+  const cash = number => Number.isSafeInteger(number) && number >= 0 && number <= 1000000000;
+  return value && cash(Math.abs(value.net)) &&
+    (value.other === undefined || value.other && cash(value.other.income) && cash(value.other.expense));
+}
+
+function golfOutcomeCash(outcome) {
+  const {income = 0, expense = 0} = outcome.other ?? {};
+  const incoming = Math.max(0, outcome.net) + income;
+  const outgoing = Math.max(0, -outcome.net) + expense;
+  return {income: incoming, expense: outgoing, net: incoming - outgoing, pending: 0};
+}
+
+function splitGolfActivity(item) {
+  if (item.category !== '스크린골프' || item.referenceOnly) return [item];
+  const fitness = item.fitness ?? workoutFields(item.memo);
+  if (fitness?.type !== '스크린골프' || !fitness.minutes) return [item];
+  const match = /([\d,]+|[영공일이삼사오육칠팔구천백십억만\s]+)\s*원\s*(?:(?:을|를)\s*)?(땄|따서|이겼|벌었|잃었|잃음|졌)/u.exec(item.memo);
+  const net = match ? parseWon(match[1]) * (/^잃|^졌/.test(match[2]) ? -1 : 1) : 0;
+  const golfLink = JSON.stringify([item.date, activityClock(item), voiceMemoKey(item.memo)]);
+  const costMemo = (match ? item.memo.slice(0, match.index) + ' ' + item.memo.slice(match.index + match[0].length) : item.memo)
+    .replace(/게임비/g, '이용료');
+  const {income, expense} = analyze(costMemo);
+  const other = income || expense ? {income, expense} : undefined;
+  if ((!net && !other) || !validGolfOutcome({net, other})) return [item];
+  const {fitness: _fitness, ...ledger} = item;
+  return [
+    {...item, category: '운동', memo: '스크린골프 ' + fitness.minutes + '분', fitness, golfLink, golfActivityMemo: item.memo},
+    {...ledger, memo: net ? '스크린골프 손익 ' + (net < 0 ? '손실 ' : '수익 ') + moneyText(Math.abs(net)) : '스크린골프 정산',
+      golfOutcome: {net, ...(other ? {other} : {})}, golfLink, golfActivityMemo: item.memo},
+  ];
+}
+
+function workoutIntensity(type, intensity, resistance = 8) {
+  return intensity ?? (type === '실내자전거' ? resistance < 5 ? 0 : resistance > 10 ? 2 : 1 : 1);
+}
+
 function activeCalories(record, weight) {
-  if (validGolf(record.golf)) return 0;
   if (!isWorkoutRecord(record) || record.referenceOnly) return 0;
+  if (Number.isFinite(record.fitness?.activeKcal)) return record.fitness.activeKcal;
   if (Number.isFinite(record.fitness?.calories)) {
-    const resting = 3.5 * weight / 200 * (record.fitness.minutes ?? 0);
+    const resting = 3.5 * (record.fitness.weight ?? record.fitness.estimateWeight ?? weight) / 200 * (record.fitness.minutes ?? 0);
     return Math.max(0, Math.round(record.fitness.calories - resting));
   }
   const reps = repActivity(record.memo);
   if (reps) return Math.round(reps.kcal * reps.count * weight / 80);
-  const kind = record.fitness?.type || Object.keys(fitnessTypes).find(type => type !== '기타' && record.memo.includes(type));
+  const inferred = workoutFields(record.memo);
+  const kind = validGolf(record.golf) ? '스크린골프' : record.fitness?.type || inferred?.type || '기타';
   const minutes = savedWorkoutMinutes(record);
-  if (kind && minutes > 0 && Object.hasOwn(fitnessTypes, kind)) {
-    const met = fitnessTypes[kind][record.fitness?.intensity ?? 1];
+  if (minutes > 0 && Object.hasOwn(fitnessTypes, kind)) {
+    const resistance = record.fitness?.resistance ?? inferred?.resistance ?? 8;
+    const intensity = workoutIntensity(kind, record.fitness?.intensity ?? inferred?.intensity, resistance);
+    const met = fitnessTypes[kind][intensity];
     if (met) return Math.max(0, Math.round((met - 1) * 3.5 * weight / 200 * minutes));
   }
   return 0;
@@ -7536,10 +7654,34 @@ function displayScheduleTitle(event) {
     day === event.date && aliases.includes(scheduleTitleKey(event.title)))?.[1] ?? event.title;
 }
 
-function scheduleTitleWithPeople(event) {
+function scheduleTitleWithPeople(event, day) {
   const title = displayScheduleTitle(event) || scheduleKinds[event.kind].short;
-  return event.people && !scheduleTitleKey(title).includes(scheduleTitleKey(event.people))
-    ? title + ' · ' + event.people : title;
+  const task = isRuralWorkVisit(event) ? event.tasks?.find(task =>
+    (!day || task.date === day) && diaryAppointmentTitle(task.title) !== diaryAppointmentTitle(title)) : null;
+  const people = event.people && !scheduleTitleKey(title).includes(scheduleTitleKey(event.people)) ? event.people : '';
+  return [title, task?.title, people].filter(Boolean).join(' · ');
+}
+
+function isRuralWorkVisit(event) {
+  return ['personal', 'farm-work', 'farm-visit'].includes(event.kind) &&
+    diaryAppointmentTitle(event.title || '') === '시골일하기';
+}
+
+function addScheduleTask(event, task) {
+  // One task per activity and date; keep all underlying record links.
+  const activityKey = title => scheduleTitleKey(title).replace(/^시골(?:에서)?/, '');
+  const existing = event.tasks?.find(item => item.date === task.date &&
+    activityKey(item.title) === activityKey(task.title));
+  const links = [...new Set([...(existing?.recordIds ?? []), ...(task.recordIds ?? [])])];
+  if (existing) {
+    const completionChanged = task.completedAt && !existing.completedAt;
+    if (links.length === (existing.recordIds?.length ?? 0) && !completionChanged) return false;
+    if (links.length) existing.recordIds = links;
+    if (completionChanged) existing.completedAt = task.completedAt;
+  } else {
+    event.tasks = [...(event.tasks ?? []), task].sort((a, b) => a.date.localeCompare(b.date));
+  }
+  return true;
 }
 
 function dinnerTitleMetadata(date, title) {
@@ -7616,22 +7758,35 @@ function readSchedule() {
     state.decemberDinnerTimeReviewed = true;
     writeSchedule(state);
   }
-  if (!state.ruralWorkNovemberGrouped) {
+  if (!state.ruralWorkNovemberLinked) {
     const date = '2026-11-28';
     const end = '2026-11-29';
     const title = '시골 일하기';
-    const work = state.events.filter(event => event.date === date &&
-      ['personal', 'farm-work'].includes(event.kind) && diaryAppointmentTitle(event.title || '') === '시골일하기');
-    const harvest = state.events.filter(event => event.date === end &&
-      ['personal', 'farm-work'].includes(event.kind) && ['배추뽑기', '시골배추뽑기'].includes(scheduleTitleKey(event.title)));
-    const existing = work.find(event => scheduleTitleKey(event.title) === '시골일하기') ?? work[0];
-    const sources = [...work, ...harvest];
-    const group = {...(existing ?? newSchedule('farm-work', date)), kind: 'farm-work', date, end, title, time: '13:00',
-      tasks: [{date, title}, {date: end, title: '배추 뽑기'}], groupedSources: sources};
-    state.events = state.events.map(event => event === existing ? group : event)
-      .filter(event => !sources.includes(event));
-    if (!existing) state.events.push(group);
+    const work = state.events.filter(event => isRuralWorkVisit(event) &&
+      (event.date === date || event.date === end && scheduleEnd(event) === end && !event.time));
+    const existing = work.find(event => event.date === date && scheduleEnd(event) >= end) ??
+      work.find(event => event.date === date && scheduleTitleKey(event.title) === '시골일하기') ??
+      work.find(event => event.date === date);
+    if (existing || !state.ruralWorkNovemberGrouped) {
+      const harvest = state.events.filter(event => event.date === end &&
+        ['personal', 'farm-work'].includes(event.kind) &&
+        ['배추뽑기', '시골배추뽑기'].includes(scheduleTitleKey(event.title)));
+      const base = existing ?? newSchedule('farm-work', date);
+      const sources = [...work.filter(event => event !== existing &&
+        (event.date === end || !event.time || !base.time || event.time === base.time)), ...harvest];
+      const group = {...base, kind: 'farm-work', date, end: scheduleEnd(base) > end ? scheduleEnd(base) : end,
+        title, time: base.time || '13:00', tasks: [], groupedSources: [...(base.groupedSources ?? []), ...sources]};
+      for (const task of [...(base.tasks ?? []), ...sources.flatMap(item => item.tasks ?? [])]) addScheduleTask(group, task);
+      addScheduleTask(group, {date, title});
+      const harvestCompleted = harvest.find(event => event.completedAt)?.completedAt;
+      addScheduleTask(group, {date: end, title: '배추 뽑기', completedAt: harvestCompleted});
+      group.completedAt ||= sources.find(item => isRuralWorkVisit(item) && item.completedAt)?.completedAt;
+      state.events = state.events.filter(event => !sources.includes(event))
+        .map(event => event === existing ? group : event);
+      if (!existing) state.events.push(group);
+    }
     state.ruralWorkNovemberGrouped = true;
+    state.ruralWorkNovemberLinked = true;
     writeSchedule(state);
   }
   return state;
@@ -7750,7 +7905,8 @@ function plannedDiaryAppointment(record, savedDay) {
   const end = plannedScheduleEnd(memo, when.day, savedDay);
   const ruralWork = /시골/.test(memo) && /일하[기러로]|작업|농사/.test(memo);
   const datedGathering = when.day > savedDay && /(?:회식|약속|모임|방문|진료|회의)[.!?。！？]*$/u.test(when.text);
-  if (!(datedGathering || explicitDiaryPlan(memo) || explicit || concise || upcomingTrip || end && ruralWork || plannedMeal(record) || record.category === '일정')) return null;
+  const workVisit = diaryAppointmentTitle(when.text) === '시골일하기';
+  if (!(datedGathering || explicitDiaryPlan(memo) || explicit || concise || upcomingTrip || workVisit || end && ruralWork || plannedMeal(record) || record.category === '일정')) return null;
   const clock = diaryClock(when.text);
   const title = (clock?.start === 0 ? when.text.slice(clock.end).replace(/^에?\s*/u, '') : when.text)
     .replace(/\s*(?:갈\s*(?:예정|거(?:야|예요)?)|가야\s*해|가기로\s*(?:했어|했다)?|예정(?:입니다|이야)?|할\s*예정)[.!?。！？]*$/u, '')
@@ -7790,11 +7946,37 @@ function diaryAppointmentTitle(title) {
   if (/^(?:(?:2026년)?12월4일에?)?(?:임신권차장(?:(?:2026년)?12월4일에?)?(?:저녁)?회식|저녁임신권차장회식)(?:일정등록(?:해(?:줘|주세요)?)?)?$/.test(key)) {
     return '임신권차장저녁회식';
   }
-  if (/^시골(?:에|에서)?일하[러로]갈거(?:야|예요)?내일까지$/.test(scheduleTitleKey(title))) return '시골일하기';
+  if (/^시골(?:에|에서)?일하[러로]$/.test(key)) return '시골일하기';
+  if (/^시골(?:에|에서)?일하[러로]갈(?:거(?:야|예요)?|것이야)(?:내일까지)?$/.test(key)) return '시골일하기';
   const rural = title.replace(/(?:오늘|오후에|오전에|내일\s*까지|\d+일\s*동안|부터)\s*/g, '').trim();
   if (/^시골(?:에|에서)?\s+일하(?:기|[러로]\s*가(?:는데|요|겠습니다)?|러\s*갑니다)$/.test(rural)) return '시골일하기';
   return title.normalize('NFKC').replace(/[\s\p{P}]+/gu, '').replace(/문상/g, '조문')
     .replace(/조문예정$/, '조문').replace(/모친상$/, '모친상조문').replace(/대표님/g, '대표');
+}
+
+function ruralTaskFromRecord(record) {
+  if (record.referenceOnly || !validScheduleDate(record.date)) return null;
+  if (record.farm?.kind === 'work' && record.farm.task) {
+    return {date: record.date, title: record.farm.task, recordIds: [record.id]};
+  }
+  const text = cleanSpokenRecord(record.memo);
+  const localTask = /(?:^|\s)(?:시골|농장|밭)에서\s+(.+)$/u.exec(text)?.[1];
+  const bareTask = /^(?:배추(?:를)?\s*뽑|김장\s*준비|밭\s*(?:정리|제초)|모종\s*심)/u.test(text);
+  const task = localTask ?? (bareTask ? text : '');
+  if (!task || !/배추|김장|수확|농사|정리|제초|작업|모종|거름|물\s*주기/.test(task) ||
+      /취소|못\s*했|안\s*했|하지\s*않/.test(task)) return null;
+  const cleaned = task.replace(/\s*(?:일정\s*등록해(?:줘|주세요)?|예정(?:이야)?|완료)[.!?。！？]*$/u, '')
+    .replace(/[.!?。！？]+$/u, '').trim();
+  const title = /^배추(?:를)?\s*뽑(?:기|았어(?:요)?|았음|았다)$/u.test(cleaned) ? '배추 뽑기' : cleaned;
+  return {date: record.diaryAppointment?.date ?? record.date, title, recordIds: [record.id]};
+}
+
+function ruralVisitForTask(events, record, task) {
+  const time = recordClock(record);
+  const matches = events.filter(event => isRuralWorkVisit(event) && scheduleOnDate(event, task.date) &&
+    (!record.visitId || record.visitId === event.id || event.groupedSources?.some(item => item.id === record.visitId)) &&
+    (event.date !== task.date || !event.time || !time || event.time <= time));
+  return matches.length === 1 ? matches[0] : null;
 }
 
 async function syncDiarySchedules(records) {
@@ -7824,7 +8006,9 @@ async function syncDiarySchedules(records) {
   });
   const condolence = existingCondolenceAppointment(records);
   if (condolence && !candidates.some(candidate => candidate.id === condolence.id)) candidates.push(condolence);
-  if (!candidates.length) return;
+  const notesById = new Map(records.map(record => [record.id, record]));
+  const ruralTasks = new Map(records.map(record => [record.id, ruralTaskFromRecord(record)]).filter(([, task]) => task));
+  if (!candidates.length && !ruralTasks.size) return;
   const changed = await withSchedule(state => {
     const sources = new Set(Array.isArray(state.diaryScheduleSources) ? state.diaryScheduleSources : []);
     let dirty = false;
@@ -7832,6 +8016,9 @@ async function syncDiarySchedules(records) {
     for (const item of candidates) {
       if (!validScheduleDate(item.date) || typeof item.title !== 'string' || !item.title.trim()) continue;
       const title = diaryAppointmentTitle(item.title);
+      const task = ruralTasks.get(item.id);
+      const note = task && notesById.get(item.id);
+      if (note && ruralVisitForTask(state.events, note, task)) continue;
       if (!item.time && item.inputDerivedTime) {
         const event = state.events.find(event => event.diarySource === item.id && event.date === item.date);
         if (event && !event.timeManual && normalizedClock(event.time) === item.inputDerivedTime) {
@@ -7857,7 +8044,10 @@ async function syncDiarySchedules(records) {
       if (groupedSource || item.date === '2026-11-29' && ['배추뽑기', '시골배추뽑기'].includes(title) &&
           state.events.some(event => event.groupedSources && event.date === '2026-11-28' && event.tasks?.some(task =>
             task.date === item.date && task.title === '배추 뽑기'))) continue;
-      const duplicate = state.events.find(event => event.date === item.date && (
+      const visits = title === '시골일하기' ? state.events.filter(event => isRuralWorkVisit(event) &&
+        scheduleOnDate(event, item.date) && (!item.time || event.date === item.date &&
+          (!event.time || event.time === item.time))) : [];
+      const duplicate = (visits.length === 1 ? visits[0] : null) ?? state.events.find(event => event.date === item.date && (
         event.diarySource === item.id ||
         typeof event.title === 'string' && diaryAppointmentTitle(event.title) === title &&
         (!item.time || !event.time || event.time === item.time)
@@ -7883,6 +8073,19 @@ async function syncDiarySchedules(records) {
         ...(end ? {end} : {}), diarySource: item.id});
       added = true;
     }
+    for (const [id, task] of ruralTasks) {
+      const record = notesById.get(id);
+      const visit = ruralVisitForTask(state.events, record, task);
+      if (!visit) continue;
+      const separate = state.events.find(event => event !== visit && event.diarySource === id && event.date === task.date);
+      if (separate) {
+        visit.groupedSources = [...(visit.groupedSources ?? []), separate];
+        state.events = state.events.filter(event => event !== separate);
+        dirty = added = true;
+      }
+      if (addScheduleTask(visit, task)) dirty = added = true;
+      if (!sources.has(id)) { sources.add(id); dirty = true; }
+    }
     if (dirty) {
       state.diaryScheduleSources = [...sources];
       writeSchedule(state);
@@ -7904,12 +8107,29 @@ function scheduleBadge(kind, label) {
   return badge;
 }
 
+function calendarScheduleBadge(kind, label) {
+  const badge = scheduleBadge(kind, '');
+  const title = document.createElement('span');
+  title.className = 'calendar-title';
+  title.textContent = label;
+  badge.append(title);
+  return badge;
+}
+
 function scheduleButton(label, handler) {
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = label;
   button.onclick = handler;
   return button;
+}
+
+function calendarActualActivities(items = [], visibleEvents = []) {
+  const linked = new Set(visibleEvents.flatMap(event => (event.tasks ?? []).flatMap(task => task.recordIds ?? [])));
+  return items.flatMap(item => {
+    const records = item.records.filter(record => !linked.has(record.id));
+    return records.length ? [{...item, records}] : [];
+  });
 }
 
 function renderCalendar() {
@@ -7937,8 +8157,8 @@ function renderCalendar() {
   for (let day = 1; day <= calendarDayCount(displayedMonth); day++) {
     const value = calendarDate(displayedMonth, day);
     const entries = scheduledOnDay(grouped.get(value) ?? [], value)
-      .filter(event => value >= today || event.completedAt);
-    const actual = completed.get(value) ?? [];
+      .filter(event => value >= today || scheduleEnd(event) >= today || event.completedAt);
+    const actual = calendarActualActivities(completed.get(value), entries);
     const button = scheduleButton('', () => {
       selectedDay = value;
       resetScheduleForm();
@@ -7956,10 +8176,10 @@ function renderCalendar() {
     number.className = 'calendar-number';
     number.textContent = String(day);
     button.append(number);
-    for (const item of actual) button.append(scheduleBadge('actual', item.label));
+    for (const item of actual) button.append(calendarScheduleBadge('actual', item.label));
     for (const event of entries) {
       if (actual.some(item => plannedMatch(event, item))) continue;
-      button.append(scheduleBadge(event.completedAt ? 'actual' : event.kind, scheduleTitleWithPeople(event)));
+      button.append(calendarScheduleBadge(event.completedAt ? 'actual' : event.kind, scheduleTitleWithPeople(event, value)));
     }
     calendarDays.append(button);
   }
@@ -7967,11 +8187,12 @@ function renderCalendar() {
   byId('schedule-day').textContent = selectedDay + (selectedDay < today ? ' · 지난 달력 일정' : selectedDay === today ? ' · 오늘 일정' : ' · 예정 일정');
   list.replaceChildren();
   const past = selectedDay < today;
-  const actual = completed.get(selectedDay) ?? [];
-  const entries = scheduledOnDay(grouped.get(selectedDay) ?? [], selectedDay)
-    .filter(event => !actual.some(item => plannedMatch(event, item)));
-  const visible = entries.filter(event => !past || event.completedAt);
-  const archived = entries.filter(event => past && !event.completedAt);
+  const dayEntries = scheduledOnDay(grouped.get(selectedDay) ?? [], selectedDay);
+  const actual = calendarActualActivities(completed.get(selectedDay), dayEntries.filter(event =>
+    !past || scheduleEnd(event) >= today || event.completedAt));
+  const entries = dayEntries.filter(event => !actual.some(item => plannedMatch(event, item)));
+  const visible = entries.filter(event => !past || scheduleEnd(event) >= today || event.completedAt);
+  const archived = entries.filter(event => !visible.includes(event));
   if (!visible.length && !actual.length) list.textContent = past ? '확인된 지난 일정이 없습니다.' : '등록된 일정이 없습니다.';
   for (const activity of actual) list.append(pastActivityDetails(activity));
   const olderPlans = document.createElement('details');
@@ -8016,7 +8237,7 @@ function renderCalendar() {
     actions.className = 'schedule-actions';
     actions.append(scheduleButton('수정', () => editSchedule(event)), scheduleButton('삭제', () => removeSchedule(event)));
     item.append(actions);
-    (past && !event.completedAt ? olderPlans : list).append(item);
+    (archived.includes(event) ? olderPlans : list).append(item);
   }
 }
 
@@ -8194,6 +8415,12 @@ scheduleForm.onsubmit = async event => {
         if (entry.time && (timeManual || time !== entry.time)) entry.timeManual = true;
         if (timePending && !entry.time) entry.timePending = true;
         if (groupedSources) entry.groupedSources = groupedSources;
+        for (const task of entry.tasks ?? []) {
+          const old = state.events[index].tasks?.find(item => item.date === task.date &&
+            scheduleTitleKey(item.title) === scheduleTitleKey(task.title));
+          if (old?.recordIds) task.recordIds = old.recordIds;
+          if (old?.completedAt) task.completedAt = old.completedAt;
+        }
         const completedAt = state.events[index].completedAt;
         state.events[index] = {...entry, ...(source ? {diarySource: source} : {}), ...(completedAt ? {completedAt} : {})};
       }
