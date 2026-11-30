@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-11-30-workout-calendar">
+<meta name="app-revision" content="2026-11-30-december-roster">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -35,7 +35,7 @@ button:disabled{opacity:.6}
 .calendar-day[aria-current="date"] .calendar-number{background:#234b83;color:white;border-radius:12px;padding:0 5px}
 .schedule-badge{display:inline-block;padding:2px 5px;border-radius:4px;background:#e4eaf2;color:#202b3d;font-size:0.75rem;font-weight:bold}
 .schedule-d{background:#ffe66b}.schedule-e{background:#a8d1ff}.schedule-n{background:#c8ee8e}
-.schedule-so{background:#fce1eb}.schedule-off{background:#f3a3cb}.schedule-leave{background:#93e1d8}
+.schedule-ho{background:#e1e9f9}.schedule-so{background:#fce1eb}.schedule-off{background:#f3a3cb}.schedule-leave{background:#93e1d8}
 .schedule-farm-visit,.schedule-farm-work{background:#d8ead1}
 #farm-alert{padding:10px;background:#fff3c4;border-radius:8px}
 .schedule-pool{background:#ccecf5}.schedule-gym{background:#e5d7f7}.schedule-gym-open{background:#d3efdb}
@@ -567,6 +567,9 @@ html{font-size:110%}
 <div><label for="golf-year">조회 연도</label><input id="golf-year" type="number" min="1" max="9999" step="1" inputmode="numeric"></div>
 </div>
 <div id="golf-totals" class="totals"></div>
+<h3>필드골프 손익</h3>
+<div id="field-golf-totals" class="totals"></div>
+<details><summary>필드골프 기록 보기</summary><div id="field-golf-records"></div></details>
 <p id="golf-streak" role="status" hidden></p>
 </section>
 <section id="hula-section" aria-labelledby="hula-heading">
@@ -923,7 +926,19 @@ html{font-size:110%}
 <label class="calendar-check"><input type="checkbox" id="registration-confirm" required> 사진과 날짜·종목을 확인했습니다</label>
 <button type="submit">확인한 재등록 일정 저장</button>
 <p id="registration-status" role="status"></p>
-</form></details>
+</form>
+<form id="roster-form">
+<h3>자빈이 근무표 사진 등록</h3>
+<button type="button" id="roster-read">사진에서 근무표 읽기</button>
+<label for="roster-month">근무표 기준 월</label><input id="roster-month" type="month" required>
+<label for="roster-text">날짜별 근무 (예: 1 E, 한 줄에 한 날짜)</label>
+<textarea id="roster-text" rows="5" required></textarea>
+<p id="roster-status" role="status"></p>
+<ul id="roster-preview"></ul>
+<label class="calendar-check"><input type="checkbox" id="roster-confirm"> 사진과 월별 근무를 확인했습니다</label>
+<button type="submit" disabled>확인한 근무표 저장</button>
+</form>
+</details>
 <details>
 <summary>월별 근무·시설 일정 일괄 등록</summary>
 <form id="schedule-bulk">
@@ -1042,7 +1057,7 @@ let editorBaseline = '';
 let categoryWasChosen = false;
 const filterCategory = byId('filter-category');
 const categories = ['일상', '지출', '수입', '차량', '시골·농사', '담배', '식사', '일정', '방문·이동', '운동', '체중', '병원', '보험', '스크린골프',
-  '훌라', '가족', '회사 업무', '병원·보험', '골프·훌라', '기타'];
+  '필드골프', '훌라', '가족', '회사 업무', '병원·보험', '골프·훌라', '기타'];
 const categoryRules = [
   ['훌라', /훌라/],
   ['보험', /보험|실손|실비/],
@@ -1114,7 +1129,27 @@ function familyAllowance(text) {
     !/받기로|받은\s*용돈|(?:줄|보낼)\s*(?:예정|계획)|(?:안|못)\s*(?:줬|주었|보냈)|주지\s*않/u.test(text);
 }
 
+function fieldGolfContext(text) {
+  return /필드\s*골프|골프\s*필드/u.test(text);
+}
+
+const golfBetPattern = /([\d영공일이삼사오육칠팔구천백십억만][\d,.\s영공일이삼사오육칠팔구천백십억만]*?)\s*원\s*(?:을\s*|를\s*)?(땄|따서|이겼|벌었|잃었|잃음|졌)/u;
+
+function golfBetResult(text) {
+  const match = golfBetPattern.exec(text);
+  if (!match) return 0;
+  const amount = parseWon(match[1]);
+  return /^잃|^졌/.test(match[2]) ? -amount : amount;
+}
+
+function fieldGolfNet(record) {
+  if (record.category !== '필드골프' || record.referenceOnly || familyAllowance(record.memo)) return 0;
+  const net = golfBetResult(record.memo);
+  return validGolfOutcome({net}) ? net : 0;
+}
+
 function screenGolfContext(text) {
+  if (fieldGolfContext(text)) return false;
   if (/스크린\s*골프|골프존|카카오\s*vx/i.test(text)) return true;
   return /스크린\s*(?:게임|경기|한\s*게임|라운드)|(?:골프|라운드).*(?:게임비|내기\s*(?:수익|손실|정산))/i.test(text);
 }
@@ -1167,7 +1202,7 @@ function analyze(text, recordedCategory = '') {
   }
   const matched = categoryRules.find(([, pattern]) => pattern.test(normalized));
   const allowance = totals.expense > 0 && clauses.some(familyAllowance);
-  let suggested = allowance ? '지출' : screenGolfContext(normalized) ? '스크린골프' : matched?.[0] ?? '일상';
+  let suggested = allowance ? '지출' : fieldGolfContext(normalized) ? '필드골프' : screenGolfContext(normalized) ? '스크린골프' : matched?.[0] ?? '일상';
   if (suggested === '일상') {
     if (totals.expense || /지출|결제|구매|구입|납부|샀/.test(normalized)) suggested = '지출';
     else if (totals.income || /수입|월급|급여|보너스|환급|입금/.test(normalized)) suggested = '수입';
@@ -1182,6 +1217,7 @@ function recordAmounts(record) {
   if (validCardUse(record.cardUse)) return cardCashFlow(record.cardUse);
   if (validHula(record.hula)) return hulaCashFlow(record.hula);
   if (validGolf(record.golf)) return golfCashFlow(record.golf);
+  if (record.category === '필드골프') return golfOutcomeCash({net: fieldGolfNet(record)});
   if (validGolfOutcome(record.golfOutcome)) return golfOutcomeCash(record.golfOutcome);
   const flow = Number.isSafeInteger(record.receiptAmount) && record.receiptAmount > 0
     ? {income: 0, expense: record.receiptAmount} : analyze(record.memo, record.category);
@@ -1395,11 +1431,22 @@ function readRecords() {
         (record.foodItems?.length || classifyDiary(record.memo) === '식사')) {
       return {...record, category: '식사'};
     }
-    if (!['스크린골프', '골프·훌라'].includes(record.category) || record.golf || record.hula) return record;
-    // Repair only the reported entry, including ordinary spacing and amount transcription variants.
-    const memo = record.memo.normalize('NFKC').replace(/[\s,，.!?。！？]/gu, '');
-    const duplicateLabel = /^(?:오늘|어제|그제)?동생아들이골프선수라서동계훈련용돈으로(?:50만|오십만|500000)원을?(?:줬어(?:요)?|주었어(?:요)?|줬습니다|주었습니다|줌)$/u;
-    return duplicateLabel.test(memo) ? {...record, category: '지출'} : record;
+    const oldAllowanceText = /^(?:오늘|어제|그제)?동생아들이골프선수라서동계훈련용돈으로(?:50만|오십만|500000)원을?(?:줬어(?:요)?|주었어(?:요)?|줬습니다|주었습니다|줌)$/u;
+    const exactLegacyAllowance = oldAllowanceText.test(scheduleTitleKey(record.memo));
+    const allowance = (record.date === '2026-11-28' || exactLegacyAllowance) && /동생\s*아들|조카/u.test(record.memo) &&
+      /골프\s*선수/u.test(record.memo) && /동계\s*훈련/u.test(record.memo) &&
+      familyAllowance(record.memo) && analyze(record.memo).expense === 500000;
+    if (allowance && !record.referenceOnly && !record.hula &&
+        ['스크린골프', '골프·훌라', '지출'].includes(record.category) &&
+        (record.category !== '지출' || record.golf || record.golfOutcome)) {
+      const {golf, golfOutcome, golfLink, ...original} = record;
+      return {...original, category: '지출',
+        ...(golf || golfOutcome ? {priorGolfClassification: {golf, golfOutcome, golfLink}} : {})};
+    }
+    if (novemberShopVisit(record) && record.category !== '방문·이동') {
+      return {...record, category: '방문·이동'};
+    }
+    return record;
   }).map(record => withRecordTimes(placeFutureDiaryNote(record)));
   if (migrated.some((record, index) => record !== records[index])) writeRecords(migrated);
   return migrated;
@@ -1596,7 +1643,8 @@ function renderRecordArticle(record, amounts) {
     }
   };
   article.append(heading);
-  if (expenseSubcategory(record, amounts)) cardLines(article, ['지출 › 가족·용돈']);
+  const subcategory = expenseSubcategory(record, amounts);
+  if (subcategory) cardLines(article, ['지출 › ' + subcategory]);
   if (validFarm(record.farm)) article.append(farmRecordDetails(record.farm));
   else if (validVehicle(record.vehicle)) article.append(vehicleRecordDetails(record.vehicle));
   else if (validCardUse(record.cardUse)) article.append(cardUseDetails(record.cardUse));
@@ -3488,6 +3536,17 @@ function renderGolf(records) {
   byId('golf-totals').replaceChildren(
     golfSummary(month, ledger.filter(record => record.date.slice(0, 7) === month)),
     golfSummary(year + '년', ledger.filter(record => record.date.slice(0, 4) === year)));
+  const field = records.filter(record => !record.referenceOnly && record.category === '필드골프');
+  byId('field-golf-totals').replaceChildren(...[month, year].map(period => {
+    const values = field.filter(record => record.date.startsWith(period)).map(fieldGolfNet);
+    const profit = values.reduce((sum, value) => sum + Math.max(0, value), 0);
+    const loss = values.reduce((sum, value) => sum + Math.max(0, -value), 0);
+    const card = document.createElement('div');
+    cardLines(card, [period, '수익 ' + moneyText(profit), '손실 ' + moneyText(loss), '순손익 ' + moneyText(profit - loss)]);
+    return card;
+  }));
+  byId('field-golf-records').replaceChildren(...field.filter(record => record.date.startsWith(month))
+    .sort(recordOrder).map(record => compactRecordRow(record)));
   const latest = priorGolfResults();
   const banner = byId('golf-streak');
   banner.hidden = !latest.last;
@@ -5189,7 +5248,7 @@ function normalizedSearch(value) {
 
 function recordSearchText(record) {
   const {golf, hula, cardUse, vehicle, farm, fitness} = record;
-  return normalizedSearch([record.category, record.memo, golf?.players.map(p => p.name).join(' '),
+  return normalizedSearch([record.category, compactRecordText(record), record.memo, golf?.players.map(p => p.name).join(' '),
     hula?.names.join(' '), cardUse?.name, cardSettings.find(card => card.id === cardUse?.id)?.name,
     cardUse?.merchant, cardUse?.purpose, cardUse?.people, cardUse?.collection?.map(person => person.name).join(' '), vehicle?.from, vehicle?.to, vehicle?.purpose,
     farm?.purpose, farm?.task, farm?.next, fitness?.type].filter(Boolean).join(' '));
@@ -5215,6 +5274,7 @@ const unifiedTypes = {
   insurance: ['보험금', (record, flow) => validInsurance(record.insurance) || insuranceAmount(record, flow) > 0],
   unpaid: ['미수령 보험금', record => insuranceUnpaid(record) > 0],
   pending: ['미정산 금액', record => outstandingAmount(record) > 0],
+  fieldGolf: ['필드골프', record => record.category === '필드골프'],
   golf: ['스크린골프', record => validGolf(record.golf) || record.category === '스크린골프'],
   hula: ['전투 훌라', record => validHula(record.hula) || record.category === '훌라'],
   workout: ['운동', record => isWorkoutRecord(record)],
@@ -5228,7 +5288,7 @@ const unifiedTypes = {
 function expenseSubcategory(record, flow) {
   return record.category === '지출' && flow.expense > 0 &&
     record.memo.normalize('NFKC').split(diaryMoneyClauseSeparator)
-      .some(familyAllowance) ? '가족·용돈' : '';
+      .some(familyAllowance) ? '용돈·지원금' : '';
 }
 
 function ledgerGroup(record, flow) {
@@ -5260,7 +5320,7 @@ function savedWorkoutMinutes(record) {
 }
 
 function unifiedSummary(records) {
-  const totals = {income: 0, expense: 0, corporate: 0, hospital: 0, insurance: 0, golf: 0,
+  const totals = {income: 0, expense: 0, corporate: 0, hospital: 0, insurance: 0, golf: 0, fieldGolf: 0,
     hula: 0, workouts: 0, minutes: 0, vehicle: 0, visits: 0, farmMinutes: 0, farmCost: 0,
     tobaccoCost: 0, tobaccoUnits: {}, expenses: new Map(), weights: []};
   for (const record of records) {
@@ -5276,6 +5336,7 @@ function unifiedSummary(records) {
     totals.insurance += insuranceAmount(record, flow);
     if (validGolf(record.golf)) totals.golf += golfCashFlow(record.golf).net;
     else if (validGolfOutcome(record.golfOutcome)) totals.golf += golfOutcomeCash(record.golfOutcome).net;
+    totals.fieldGolf += fieldGolfNet(record);
     if (validHula(record.hula)) totals.hula += hulaNet(record.hula);
     if (isWorkoutRecord(record)) {
       totals.workouts++;
@@ -5500,6 +5561,7 @@ function statsItems(totals) {
     ['corporate', ['법인카드 지출 ' + moneyText(totals.corporate)]],
     ['hospital', ['병원비 지출 ' + moneyText(totals.hospital)]],
     ['insurance', ['수령 ' + moneyText(totals.insurance)]],
+    ['fieldGolf', ['순손익 ' + moneyText(totals.fieldGolf)]],
     ['golf', ['정산 기록 순손익 ' + moneyText(totals.golf)]],
     ['hula', ['게임 기록 순손익 ' + moneyText(totals.hula)]],
     ['workout', [totals.workouts + '회 · ' + hulaTimeText(totals.minutes)]],
@@ -6084,8 +6146,10 @@ function moveStatTail(form, label) {
 }
 
 function classifyDiary(text, analysis = analyze(text)) {
-  if (explicitDiaryPlan(text) && !completedDiaryPlan(text)) return '일정';
   if (expenseSubcategory({category: analysis.category, memo: text}, analysis)) return '지출';
+  if (siblingShopVisit(text)) return '방문·이동';
+  if (explicitDiaryPlan(text) && !completedDiaryPlan(text)) return '일정';
+  if (analysis.category === '필드골프' && golfBetResult(text)) return '필드골프';
   if (/담배/.test(text) && /구입|구매|샀|결제|지출|원어치/.test(text)) return '지출';
   if (/팔굽혀펴기|실내\s*자전거|러닝머신|스쿼트|윗몸일으키기/.test(text)) return '운동';
   if (repActivity(text)) return '운동';
@@ -6309,6 +6373,9 @@ function recordOrder(a, b) {
 }
 
 function compactRecordText(record) {
+  if (novemberShopVisit(record)) return '동생 가게 방문';
+  if (record.category === '지출' && /동생\s*아들|조카/u.test(record.memo) &&
+      /동계\s*훈련/u.test(record.memo) && familyAllowance(record.memo)) return '조카 동계훈련 용돈';
   if (record.novemberTimeReviewed) {
     const label = novemberRecordDetails(record)?.label;
     if (label) return label;
@@ -6554,7 +6621,18 @@ function maybeWarnGolf(event) {
   alert('현재 연속 1등 2회입니다. 이번 경기에서도 1등을 하면 다음 경기부터 블루티가 적용됩니다.');
 }
 
+function siblingShopVisit(text) {
+  return /동생(?:이\s*하는|의)?\s*가게(?:에|를)?\s*(?:방문|다녀|들렀|갔|갔다)/u.test(text) &&
+    !/예정|계획|가기로|갈\s*(?:거|예정)|방문할|취소|못\s*(?:갔|가)|안\s*(?:갔|가)/u.test(text);
+}
+
+function novemberShopVisit(record) {
+  return record.date === '2026-11-28' && !record.referenceOnly &&
+    [record.memo, record.farm?.purpose, record.diaryAppointment?.title].some(text => text && siblingShopVisit(text));
+}
+
 function pastActivity(record) {
+  if (novemberShopVisit(record)) return {label: '동생 가게 방문', kind: 'personal'};
   if (validGolf(record.golf) || record.fitness?.type === '스크린골프' && record.fitness.minutes > 0) {
     return {label: '스크린골프', kind: 'golf-plan'};
   }
@@ -6579,6 +6657,7 @@ function pastMemoActivity(record, memo) {
        /^(?:[^\s]+\s*)?(?:병원|의원|치과|보건소)\s*(?:방문|진료|치료|검진)[.!]?$/.test(memo))) {
     return {label: '병원 진료', kind: 'personal'};
   }
+  if (siblingShopVisit(memo)) return {label: '동생 가게 방문', kind: 'personal'};
   const rural = /시골|밭|농장|농사/.test(memo);
   const farmVisit = rural && /방문\s*(?:했|함|완료)|다녀|갔|들렀|도착\s*(?:했|함)/.test(memo);
   if ((farmVisit && actual) || (rural && /^(?:시골|농장)\s*방문[.!]?$/.test(memo))) return {label: '시골 방문', kind: 'farm-visit'};
@@ -6624,9 +6703,10 @@ function completedActivities(month) {
     const visits = items.filter(item => item.kind === 'farm-visit');
     const grouped = new Set();
     for (const item of items) {
+      if (item.label === '동생 가게 방문') continue;
       const record = item.records[0];
       const parent = record.visitId && items.find(visit => visit !== item &&
-        !visit.records[0].visitId && visit.records[0].id === record.visitId);
+        item.label !== '동생 가게 방문' && !visit.records[0].visitId && visit.records[0].id === record.visitId);
       if (!parent && (!item.work || record.visitId)) continue;
       const matching = parent ? [parent] : visits.filter(visit => {
         const source = visit.records[0];
@@ -7066,8 +7146,8 @@ function splitGolfActivity(item) {
   if (item.category !== '스크린골프' || item.referenceOnly) return [item];
   const fitness = item.fitness ?? workoutFields(item.memo);
   if (fitness?.type !== '스크린골프' || !fitness.minutes) return [item];
-  const match = /([\d,]+|[영공일이삼사오육칠팔구천백십억만\s]+)\s*원\s*(?:(?:을|를)\s*)?(땄|따서|이겼|벌었|잃었|잃음|졌)/u.exec(item.memo);
-  const net = match ? parseWon(match[1]) * (/^잃|^졌/.test(match[2]) ? -1 : 1) : 0;
+  const net = golfBetResult(item.memo);
+  const match = golfBetPattern.exec(item.memo);
   const golfLink = JSON.stringify([item.date, activityClock(item), voiceMemoKey(item.memo)]);
   const costMemo = (match ? item.memo.slice(0, match.index) + ' ' + item.memo.slice(match.index + match[0].length) : item.memo)
     .replace(/게임비/g, '이용료');
@@ -7587,6 +7667,7 @@ const scheduleKinds = {
   e: {label: '이브닝 (E)', short: 'E', shift: true},
   n: {label: '나이트 (N)', short: 'N', shift: true},
   so: {label: 'SO', short: 'SO', shift: true},
+  ho: {label: 'HO', short: 'HO', shift: true},
   off: {label: '오프 (OFF)', short: 'OFF', shift: true},
   leave: {label: '연차', short: '연차', shift: true},
   pool: {label: '수영장 휴관', short: '수영×', facility: 'pool'},
@@ -7692,7 +7773,7 @@ function dinnerTitleMetadata(date, title) {
 function readSchedule() {
   const raw = localStorage.getItem(scheduleKey);
   const state = raw === null ? {
-    events: monthlyKinds.flatMap(kind => initialNovember[kind].map(day =>
+    events: monthlyKinds.flatMap(kind => (initialNovember[kind] ?? []).map(day =>
       newSchedule(kind, calendarDate('2026-11', day)))),
     notified: [],
   } : JSON.parse(raw);
@@ -7787,6 +7868,35 @@ function readSchedule() {
     }
     state.ruralWorkNovemberGrouped = true;
     state.ruralWorkNovemberLinked = true;
+    writeSchedule(state);
+  }
+  if (!state.novemberRuralWork2026Reviewed) {
+    const visits = state.events.filter(event => event.date === '2026-11-28' && isRuralWorkVisit(event));
+    const afternoon = visits.filter(event => event.time >= '12:00' && event.time < '18:00');
+    const visit = afternoon.length === 1 ? afternoon[0] : visits.length === 1 ? visits[0] : null;
+    if (visit) {
+      const harvest = state.events.filter(event => event !== visit && event.date === visit.date &&
+        ['personal', 'farm-work'].includes(event.kind) && ['배추뽑기', '시골배추뽑기'].includes(scheduleTitleKey(event.title)) &&
+        (event.visitId === visit.id || visits.length === 1 && (!event.time || !visit.time || event.time >= visit.time && event.time < '18:00')));
+      addScheduleTask(visit, {date: visit.date, title: '배추 뽑기',
+        ...(harvest.some(event => event.completedAt) ? {completedAt: harvest.find(event => event.completedAt).completedAt} : {})});
+      for (const source of harvest) {
+        for (const task of source.tasks ?? []) addScheduleTask(visit, task);
+      }
+      if (harvest.length) {
+        visit.groupedSources = [...(visit.groupedSources ?? []), ...harvest];
+        state.events = state.events.filter(event => !harvest.includes(event));
+      }
+      visit.reportedActivityDates = [...new Set([...(visit.reportedActivityDates ?? []), visit.date])];
+    }
+    state.novemberRuralWork2026Reviewed = true;
+    writeSchedule(state);
+  }
+  if (!state.decemberRoster2026Applied) {
+    const shifts = 'e e n n so off d d e so e e off off n n so off e e e ho d d d off ho leave n n off'.split(' ');
+    const statuses = rosterChanges(state.events, '2026-12', new Map(shifts.map((kind, index) => [index + 1, kind])));
+    applyRosterChanges(state, statuses.filter(item => item.status !== '중복 확인'));
+    state.decemberRoster2026Applied = true;
     writeSchedule(state);
   }
   return state;
@@ -7955,7 +8065,11 @@ function diaryAppointmentTitle(title) {
 }
 
 function ruralTaskFromRecord(record) {
-  if (record.referenceOnly || !validScheduleDate(record.date)) return null;
+  if (record.referenceOnly || novemberShopVisit(record) || !validScheduleDate(record.date)) return null;
+  if (record.date === '2026-11-28' && /시골(?:에|에서)?\s*일(?:하[러로]|했|함)/u.test(record.memo) &&
+      /일했|일함|다녀|갔|들렀/u.test(record.memo) && !/배추|김장|\b못\s*갔|취소/u.test(record.memo)) {
+    return {date: record.date, title: '시골 일하기', recordIds: [record.id]};
+  }
   if (record.farm?.kind === 'work' && record.farm.task) {
     return {date: record.date, title: record.farm.task, recordIds: [record.id]};
   }
@@ -7982,6 +8096,7 @@ function ruralVisitForTask(events, record, task) {
 async function syncDiarySchedules(records) {
   const today = todayDate();
   const candidates = records.flatMap(record => {
+    if (novemberShopVisit(record) || expenseSubcategory(record, recordAmounts(record))) return [];
     const text = record.memo;
     const clauses = text.split(/\n+|(?<=[.!?。！？])\s+|\s+(?:그리고|그다음에)\s+/u);
     const entryDay = recordSavedStamp(record)?.day ?? record.date;
@@ -8008,11 +8123,20 @@ async function syncDiarySchedules(records) {
   if (condolence && !candidates.some(candidate => candidate.id === condolence.id)) candidates.push(condolence);
   const notesById = new Map(records.map(record => [record.id, record]));
   const ruralTasks = new Map(records.map(record => [record.id, ruralTaskFromRecord(record)]).filter(([, task]) => task));
-  if (!candidates.length && !ruralTasks.size) return;
+  const shopNotes = records.filter(novemberShopVisit);
+  if (!candidates.length && !ruralTasks.size && !shopNotes.length) return;
   const changed = await withSchedule(state => {
     const sources = new Set(Array.isArray(state.diaryScheduleSources) ? state.diaryScheduleSources : []);
     let dirty = false;
     let added = false;
+    for (const note of shopNotes) {
+      const direct = state.events.find(event => event.date === note.date && event.diarySource === note.id &&
+        ['farm-visit', 'personal'].includes(event.kind) && /^(?:시골방문|동생가게방문)$/.test(scheduleTitleKey(event.title)));
+      if (direct && (direct.title !== '동생 가게 방문' || !direct.reportedActivityDates?.includes(note.date))) {
+        Object.assign(direct, {title: '동생 가게 방문', kind: 'personal', reportedActivityDates: [note.date]});
+        dirty = added = true;
+      }
+    }
     for (const item of candidates) {
       if (!validScheduleDate(item.date) || typeof item.title !== 'string' || !item.title.trim()) continue;
       const title = diaryAppointmentTitle(item.title);
@@ -8125,11 +8249,21 @@ function scheduleButton(label, handler) {
 }
 
 function calendarActualActivities(items = [], visibleEvents = []) {
-  const linked = new Set(visibleEvents.flatMap(event => (event.tasks ?? []).flatMap(task => task.recordIds ?? [])));
+  const linked = new Set(visibleEvents.flatMap(event => [
+    ...(event.tasks ?? []).flatMap(task => task.recordIds ?? []),
+    ...(event.title === '동생 가게 방문' && event.diarySource ? [event.diarySource] : []),
+  ]));
   return items.flatMap(item => {
-    const records = item.records.filter(record => !linked.has(record.id));
+    const records = item.records.filter(record => !linked.has(record.id) &&
+      !(item.label === '동생 가게 방문' && item.time && visibleEvents.some(event =>
+        event.title === item.label && event.date === record.date && event.time === item.time)));
     return records.length ? [{...item, records}] : [];
   });
+}
+
+function visibleCalendarEvent(event, day, today) {
+  return day >= today || scheduleEnd(event) >= today || event.completedAt ||
+    event.reportedActivityDates?.includes(day);
 }
 
 function renderCalendar() {
@@ -8157,7 +8291,7 @@ function renderCalendar() {
   for (let day = 1; day <= calendarDayCount(displayedMonth); day++) {
     const value = calendarDate(displayedMonth, day);
     const entries = scheduledOnDay(grouped.get(value) ?? [], value)
-      .filter(event => value >= today || scheduleEnd(event) >= today || event.completedAt);
+      .filter(event => visibleCalendarEvent(event, value, today));
     const actual = calendarActualActivities(completed.get(value), entries);
     const button = scheduleButton('', () => {
       selectedDay = value;
@@ -8179,7 +8313,7 @@ function renderCalendar() {
     for (const item of actual) button.append(calendarScheduleBadge('actual', item.label));
     for (const event of entries) {
       if (actual.some(item => plannedMatch(event, item))) continue;
-      button.append(calendarScheduleBadge(event.completedAt ? 'actual' : event.kind, scheduleTitleWithPeople(event, value)));
+      button.append(calendarScheduleBadge(event.completedAt || event.reportedActivityDates?.includes(value) ? 'actual' : event.kind, scheduleTitleWithPeople(event, value)));
     }
     calendarDays.append(button);
   }
@@ -8188,10 +8322,9 @@ function renderCalendar() {
   list.replaceChildren();
   const past = selectedDay < today;
   const dayEntries = scheduledOnDay(grouped.get(selectedDay) ?? [], selectedDay);
-  const actual = calendarActualActivities(completed.get(selectedDay), dayEntries.filter(event =>
-    !past || scheduleEnd(event) >= today || event.completedAt));
+  const actual = calendarActualActivities(completed.get(selectedDay), dayEntries.filter(event => visibleCalendarEvent(event, selectedDay, today)));
   const entries = dayEntries.filter(event => !actual.some(item => plannedMatch(event, item)));
-  const visible = entries.filter(event => !past || scheduleEnd(event) >= today || event.completedAt);
+  const visible = entries.filter(event => visibleCalendarEvent(event, selectedDay, today));
   const archived = entries.filter(event => !visible.includes(event));
   if (!visible.length && !actual.length) list.textContent = past ? '확인된 지난 일정이 없습니다.' : '등록된 일정이 없습니다.';
   for (const activity of actual) list.append(pastActivityDetails(activity));
@@ -8786,9 +8919,162 @@ registrationForm.onsubmit = async event => {
   }
 };
 
+const rosterForm = byId('roster-form');
+const rosterMonth = byId('roster-month');
+const rosterText = byId('roster-text');
+const rosterConfirm = byId('roster-confirm');
+const rosterStatus = byId('roster-status');
+const rosterSubmit = rosterForm.querySelector('[type=submit]');
+const rosterProgress = createTaskProgress(rosterStatus);
+let rosterBusy = false;
+
+function parseRoster(text, month) {
+  const result = new Map();
+  const unresolved = new Set();
+  const limit = calendarDayCount(month);
+  const aliases = {D: 'd', E: 'e', N: 'n', SO: 'so', HO: 'ho', OFF: 'off', 연차: 'leave',
+    데이: 'd', 이브닝: 'e', 나이트: 'n', 오프: 'off'};
+  const lines = text.normalize('NFKC').toUpperCase().split(/\r?\n/).map(line => line.trim());
+  const code = 'OFF|SO|HO|D|E|N|연차|데이|이브닝|나이트|오프';
+  function accept(day, shift) {
+    if (day < 1 || day > limit) return;
+    if (!shift || result.has(day) && result.get(day) !== shift) unresolved.add(day);
+    if (shift) result.set(day, shift);
+  }
+  lines.forEach((line, index) => {
+    const dated = /^(?:(20\d{2})[-./]([01]?\d)[-./]|([01]?\d)\s*월\s*)/.exec(line);
+    if (dated && (dated[1] && dated[1] !== month.slice(0, 4) ||
+        Number(dated[2] ?? dated[3]) !== Number(month.slice(5)))) return;
+    const token = new RegExp('(?:^|\\s|[|,])(\\d{1,2})\\s*일?\\s*[:|–-]?\\s*(' + code + ')(?=$|[\\s|,])', 'gu');
+    for (const match of line.slice(dated?.[0].length ?? 0).matchAll(token)) accept(Number(match[1]), aliases[match[2]]);
+    const days = line.split(/[\s|,]+/);
+    const shifts = (lines[index + 1] || '').split(/[\s|,]+/);
+    if (days.length >= 2 && days.length === shifts.length && days.every((day, i) =>
+        /^\d{1,2}$/.test(day) && (!i || Number(day) === Number(days[i - 1]) + 1)) &&
+        shifts.every(shift => Object.hasOwn(aliases, shift))) {
+      days.forEach((day, i) => accept(Number(day), aliases[shifts[i]]));
+    }
+  });
+  for (const day of unresolved) result.delete(day);
+  return {result, unresolved};
+}
+
+function rosterMonthFromPhoto(text) {
+  const candidates = new Set([...text.normalize('NFKC').matchAll(/\b(20\d{2})\s*(?:년\s*|[-./]\s*)(0?[1-9]|1[0-2])(?=\s*월|\b)/gu)]
+    .map(([, year, month]) => year + '-' + month.padStart(2, '0')));
+  return candidates.size === 1 ? [...candidates][0] : '';
+}
+
+function rosterChanges(events, month, shifts) {
+  return [...shifts].sort(([a], [b]) => a - b).map(([day, kind]) => {
+    const date = calendarDate(month, day);
+    const matches = events.filter(event => event.date === date && scheduleKinds[event.kind]?.shift);
+    const previous = matches[0];
+    const status = matches.length > 1 ? '중복 확인' : !previous ? '신규' : previous.kind === kind ? '동일' : '변경';
+    return {date, kind, previous, status};
+  });
+}
+
+function applyRosterChanges(state, changes) {
+  for (const {date, kind, previous, status} of changes) {
+    if (status === '신규') state.events.push(newSchedule(kind, date));
+    if (status === '변경') Object.assign(previous, {kind, pickup: kind === 'e' ? '22:00' : ''});
+  }
+}
+
+let rosterNeedsMonth = false;
+function renderRosterPreview() {
+  const month = rosterMonth.value;
+  const changes = byId('roster-preview');
+  changes.replaceChildren();
+  rosterSubmit.disabled = true;
+  if (!month || !rosterText.value.trim()) return;
+  const {result, unresolved} = parseRoster(rosterText.value, month);
+  const preview = rosterChanges(readSchedule().events, month, result);
+  const missing = Array.from({length: calendarDayCount(month)}, (_, index) => index + 1)
+    .filter(day => !result.has(day));
+  for (const item of preview) {
+    const row = document.createElement('li');
+    const previous = item.status === '변경' ? scheduleKinds[item.previous.kind].short + ' → ' : '';
+    row.textContent = Number(item.date.slice(-2)) + '일 · ' + previous + scheduleKinds[item.kind].short + ' · ' + item.status;
+    changes.append(row);
+  }
+  const warnings = [
+    ...(rosterNeedsMonth ? ['사진에서 연월을 확인할 수 없습니다. 기준 월을 직접 선택해 주세요.'] : []),
+    ...(missing.length ? ['날짜 확인 필요 · ' + missing.join(', ') + '일'] : []),
+    ...(unresolved.size ? ['서로 다른 근무가 읽힌 날짜는 한 가지로 수정해 주세요.'] : []),
+    ...(preview.some(item => item.status === '중복 확인') ? ['기존 근무가 중복된 날은 달력에서 확인해 주세요.'] : []),
+  ];
+  rosterStatus.textContent = warnings.join(' ') || '사진과 대조한 뒤 확인해 주세요.';
+  rosterSubmit.disabled = rosterBusy || rosterNeedsMonth || !rosterConfirm.checked || !preview.length ||
+    missing.length > 0 || preview.some(item => item.status === '중복 확인');
+}
+
+rosterMonth.value = todayDate().slice(0, 7);
+rosterForm.oninput = event => {
+  if (event.target === rosterMonth) rosterNeedsMonth = false;
+  if (event.target !== rosterConfirm) rosterConfirm.checked = false;
+  renderRosterPreview();
+};
+
+byId('roster-read').onclick = async event => {
+  const input = byId('schedule-photo-reference');
+  const photo = input.files[0];
+  if (!photo) {
+    rosterStatus.textContent = '근무표 사진을 선택해 주세요. 직접 입력할 수도 있습니다.';
+    return;
+  }
+  const button = event.currentTarget;
+  rosterConfirm.checked = false;
+  const previousMonth = rosterMonth.value;
+  const previousText = rosterText.value;
+  rosterBusy = button.disabled = rosterSubmit.disabled = true;
+  rosterProgress.update('근무표 사진 인식 준비 중');
+  try {
+    const text = await readPhotoText(photo, percent => rosterProgress.update('근무표 OCR 중', percent));
+    if (photo !== input.files[0] || previousMonth !== rosterMonth.value || previousText !== rosterText.value) return;
+    const detected = rosterMonthFromPhoto(text);
+    rosterNeedsMonth = !detected;
+    rosterMonth.value = detected || '';
+    rosterText.value = text.trim();
+    renderRosterPreview();
+    if (!detected) rosterStatus.textContent = '사진에서 연월을 확인할 수 없습니다. 기준 월을 선택해 주세요.';
+  } catch {
+    rosterStatus.textContent = '사진을 읽지 못했습니다. 다시 시도하거나 날짜별 근무를 직접 입력해 주세요.';
+  } finally {
+    rosterProgress.finish();
+    rosterBusy = button.disabled = false;
+  }
+};
+
+rosterForm.onsubmit = async event => {
+  event.preventDefault();
+  if (!rosterConfirm.checked || rosterSubmit.disabled || rosterNeedsMonth) return;
+  const month = rosterMonth.value;
+  const {result} = parseRoster(rosterText.value, month);
+  if (result.size !== calendarDayCount(month)) return;
+  rosterSubmit.disabled = true;
+  try {
+    await withSchedule(state => {
+      const changes = rosterChanges(state.events, month, result);
+      if (changes.some(item => item.status === '중복 확인')) throw new Error('기존 근무가 중복된 날짜를 먼저 확인해 주세요.');
+      applyRosterChanges(state, changes);
+      writeSchedule(state);
+    });
+    await refreshSchedule();
+    rosterConfirm.checked = false;
+    renderRosterPreview();
+    rosterStatus.textContent = month + ' 근무표 ' + result.size + '일을 확인해 저장했습니다.';
+  } catch (error) {
+    rosterStatus.textContent = error.message;
+    rosterSubmit.disabled = false;
+  }
+};
+
 let schedulePhotoUrl = '';
 byId('schedule-photo-reference').onchange = event => {
-  registrationConfirm.checked = false;
+  registrationConfirm.checked = rosterConfirm.checked = false;
+  rosterSubmit.disabled = true;
   if (schedulePhotoUrl) URL.revokeObjectURL(schedulePhotoUrl);
   const photo = event.target.files[0];
   schedulePhotoUrl = photo ? URL.createObjectURL(photo) : '';
