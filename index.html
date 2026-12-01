@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-01-home-compact">
+<meta name="app-revision" content="2026-12-01-calendar-quick-entry">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -353,6 +353,17 @@ button[data-record-action=quiet]{background:#eef0f3;color:#354354}
 #home-totals dd,#home-totals dt{min-width:0}
 #home-today-balance{font-size:.98rem}
 @media(max-width:300px){.home-date-controls{grid-template-columns:auto minmax(0,1fr) 37px 36px 36px}.home-date-controls label{font-size:.75rem}}
+#schedule-form{margin:10px 0;padding:10px;border:1px solid var(--app-border);border-radius:12px;background:#fbfdff}
+#schedule-form-title{margin:0 0 8px}
+#schedule-quick-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 8px}
+#schedule-quick-fields input,#schedule-quick-fields select{min-width:0;width:100%}
+#schedule-form label{margin-top:3px}
+#schedule-quick-types{display:flex;gap:4px;flex-wrap:wrap}
+#schedule-quick-types button{min-height:40px;margin:0;padding:3px 8px}
+#schedule-quick-types button[aria-pressed=true]{background:#1759a0;color:white}
+#schedule-advanced>summary{min-height:40px;align-content:center;cursor:pointer;font-weight:700}
+#schedule-form-status{margin-block:4px;overflow-wrap:anywhere}
+#schedule-form-status:empty{display:none}
 </style>
 </head>
 <body>
@@ -912,28 +923,30 @@ button[data-record-action=quiet]{background:#eef0f3;color:#354354}
 <div id="calendar-days" class="calendar-grid" aria-label="날짜 선택"></div>
 <p><span class="schedule-badge schedule-actual">완료 활동</span> 색상으로 실제 기록을 구분합니다.</p>
 <ul id="shift-legend" aria-label="근무 색상"></ul>
-<h3 id="schedule-day"></h3>
-<div id="schedule-list"></div>
 <form id="schedule-form">
-<h4 id="schedule-form-title">일정 등록</h4>
-<label for="schedule-date">날짜</label>
-<input id="schedule-date" type="date" required>
+<h4 id="schedule-form-title">간편 일정 등록</h4>
+<div id="schedule-quick-types" role="group" aria-label="자주 쓰는 일정 종류">
+<button type="button" data-schedule-kind="golf-plan">스크린골프</button>
+<button type="button" data-schedule-kind="workout-plan">운동</button>
+<button type="button" data-schedule-kind="personal">개인 일정</button>
+</div>
+<div id="schedule-quick-fields">
+<div><label for="schedule-date">날짜</label><input id="schedule-date" type="date" required></div>
+<div><label for="schedule-kind">일정 종류</label><select id="schedule-kind"></select></div>
+<div id="schedule-golf-fields"><label for="schedule-golf-time">시간 (선택)</label><input id="schedule-golf-time" type="time"></div>
+<div id="schedule-personal"><label for="schedule-title">내용</label><input id="schedule-title" type="text" maxlength="120" required></div>
+</div>
+<details id="schedule-advanced">
+<summary>상세 설정</summary>
 <div id="schedule-end-field" hidden><label for="schedule-end">종료일 (연속 일정)</label><input id="schedule-end" type="date"></div>
+<div id="schedule-time-options"><div id="schedule-half-hour"></div>
+<label for="schedule-golf-people">참석자 (선택)</label><input id="schedule-golf-people" maxlength="200"></div>
+<div id="schedule-repeat-field" hidden><label for="schedule-repeat">매주 반복</label>
+<select id="schedule-repeat"><option value="1">반복 안 함</option><option value="2">총 2회</option><option value="4">총 4회</option><option value="8">총 8회</option></select></div>
 <div id="schedule-tasks-field" hidden>
 <label for="schedule-tasks">날짜별 작업 (선택)</label>
 <textarea id="schedule-tasks" rows="3" placeholder="2026-11-29 배추 뽑기" aria-describedby="schedule-tasks-help"></textarea>
 <small id="schedule-tasks-help">같은 일정의 작업을 한 줄에 하나씩 날짜와 함께 입력하세요.</small>
-</div>
-<label for="schedule-kind">일정 종류</label>
-<select id="schedule-kind"></select>
-<div id="schedule-personal">
-<label for="schedule-title">일정 이름</label>
-<input id="schedule-title" type="text" maxlength="120" required>
-</div>
-<div id="schedule-golf-fields" hidden>
-<label for="schedule-golf-time">일정 시각 (선택)</label><input id="schedule-golf-time" type="time">
-<div id="schedule-half-hour"></div>
-<label for="schedule-golf-people">참석자 (선택)</label><input id="schedule-golf-people" maxlength="200">
 </div>
 <div id="schedule-farm-fields" hidden>
 <label for="schedule-supplies">준비물 목록</label>
@@ -947,9 +960,13 @@ button[data-record-action=quiet]{background:#eef0f3;color:#354354}
 <input id="pickup-time" type="time" value="22:00">
 <p>픽업 1시간 전에 알립니다.</p>
 </div>
+</details>
 <button id="schedule-save" type="submit">일정 저장</button>
+<p id="schedule-form-status" role="status"></p>
 <button id="schedule-cancel" type="button" hidden>일정 수정 취소</button>
 </form>
+<h3 id="schedule-day"></h3>
+<div id="schedule-list"></div>
 <details><summary>체육센터 휴관·재등록 · 근무표 사진</summary>
 <label for="schedule-photo-reference">일정 사진 선택</label><input id="schedule-photo-reference" type="file" accept="image/*">
 <img id="schedule-photo-preview" class="card-photo" alt="입력 참고용 일정 사진" hidden>
@@ -6911,9 +6928,6 @@ function initializeLayout() {
     nav.append(button);
   }
   appScreens.calendar.append(byId('calendar-section'));
-  const scheduleEditorPanel = managementTools('일정 추가·수정');
-  byId('schedule-form').before(scheduleEditorPanel);
-  scheduleEditorPanel.append(byId('schedule-form'));
   const receiptPanel = managementTools('영수증 촬영·입력', byId('receipt-section'));
   receiptPanel.id = 'entry-receipt-tools';
   appScreens.entry.append(byId('entry-save-result'), receiptPanel, byId('editor-section'));
@@ -6923,8 +6937,7 @@ function initializeLayout() {
     openAppScreen('calendar');
     resetScheduleForm();
     scheduleKind.value = 'golf-plan';
-    scheduleFields();
-    scheduleEditorPanel.open = true;
+    chooseScheduleKind();
     scheduleTitle.focus();
   }));
   for (const [key, label] of [['golf', '게임 입력·수정'], ['hula', '게임 입력·수정'],
@@ -7777,6 +7790,7 @@ const scheduleKinds = {
   'farm-work': {label: '농사·작업 예정', short: '농사', farm: true},
   'swim-plan': {label: '수영 이용 예정', short: '수영', activity: true, closure: 'pool'},
   'gym-plan': {label: '헬스 이용 예정', short: '헬스', activity: true, closure: 'gym'},
+  'workout-plan': {label: '운동', short: '운동', activity: true},
   'golf-plan': {label: '스크린골프 약속', short: '골프', appointment: true},
   d: {label: '데이 (D)', short: 'D', shift: true},
   e: {label: '이브닝 (E)', short: 'E', shift: true},
@@ -8381,7 +8395,7 @@ function calendarActualActivities(items = [], visibleEvents = []) {
 }
 
 function visibleCalendarEvent(event, day, today) {
-  return day >= today || scheduleEnd(event) >= today || event.completedAt ||
+  return day >= today || scheduleEnd(event) >= today || event.kind === 'golf-plan' || event.completedAt ||
     event.reportedActivityDates?.includes(day);
 }
 
@@ -8414,7 +8428,8 @@ function renderCalendar() {
     const actual = calendarActualActivities(completed.get(value), entries);
     const button = scheduleButton('', () => {
       selectedDay = value;
-      resetScheduleForm();
+      if (scheduleEditingId) resetScheduleForm();
+      else scheduleDate.value = value;
       renderCalendar();
       calendarDays.querySelector('[aria-pressed="true"]')?.focus();
     });
@@ -8525,6 +8540,11 @@ function scheduleFields() {
   const timed = farm || scheduleKind.value === 'personal' || Boolean(scheduleKinds[scheduleKind.value]?.appointment || scheduleKinds[scheduleKind.value]?.activity);
   const personal = timed || farm;
   byId('schedule-golf-fields').hidden = !timed;
+  byId('schedule-time-options').hidden = !timed;
+  byId('schedule-repeat-field').hidden = !timed || Boolean(scheduleEditingId);
+  for (const button of byId('schedule-quick-types').querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.scheduleKind === scheduleKind.value));
+  }
   for (const id of ['schedule-golf-time', 'schedule-golf-people']) byId(id).disabled = !timed;
   byId('schedule-farm-fields').hidden = !farm;
   byId('schedule-supplies').disabled = !farm;
@@ -8545,11 +8565,13 @@ function scheduleFields() {
 function resetScheduleForm() {
   scheduleEditingId = null;
   scheduleForm.reset();
+  delete scheduleTitle.dataset.autoGolf;
   scheduleKind.querySelector('option[value="gym-open"]')?.remove();
   scheduleDate.value = selectedDay;
   pickupEnabled.checked = true;
   pickupTime.value = '22:00';
-  byId('schedule-form-title').textContent = '일정 등록';
+  byId('schedule-form-title').textContent = '간편 일정 등록';
+  byId('schedule-advanced').open = false;
   byId('schedule-cancel').hidden = true;
   scheduleFields();
 }
@@ -8563,7 +8585,7 @@ function editSchedule(event) {
     byId('registration-' + event.kind.split('-')[0] + '-start').focus();
     return;
   }
-  scheduleForm.closest('.management-tools').open = true;
+  byId('schedule-form-status').textContent = '';
   maybeWarnGolf(event);
   scheduleEditingId = event.id;
   scheduleDate.value = event.date;
@@ -8583,6 +8605,8 @@ function editSchedule(event) {
   byId('schedule-form-title').textContent = '일정 수정';
   byId('schedule-cancel').hidden = false;
   scheduleFields();
+  byId('schedule-advanced').open = Boolean(event.end || event.people || event.tasks?.length ||
+    event.supplies || event.reminder || event.kind === 'e');
   scheduleDate.focus();
 }
 
@@ -8605,6 +8629,12 @@ scheduleForm.onsubmit = async event => {
   event.preventDefault();
   const saveButton = byId('schedule-save');
   if (saveButton.disabled) return;
+  const feedback = byId('schedule-form-status');
+  feedback.textContent = '';
+  const showError = error => {
+    feedback.textContent = '저장 실패 · ' + error.message;
+    showScheduleError(error);
+  };
   const editing = scheduleEditingId;
   const entry = newSchedule(scheduleKind.value, scheduleDate.value);
   entry.id = editing ?? entry.id;
@@ -8617,7 +8647,7 @@ scheduleForm.onsubmit = async event => {
   const end = named ? byId('schedule-end').value : '';
   if (end) {
     if (!validScheduleDate(entry.date) || !validScheduleDate(end) || end < entry.date || end > offsetDay(entry.date, 365)) {
-      showScheduleError(new Error('종료일은 시작일부터 1년 이내로 입력해 주세요.'));
+      showError(new Error('종료일은 시작일부터 1년 이내로 입력해 주세요.'));
       return;
     }
     if (end !== entry.date) entry.end = end;
@@ -8627,7 +8657,7 @@ scheduleForm.onsubmit = async event => {
   for (const line of taskLines) {
     const match = /^(\d{4}-\d{2}-\d{2})\s+(.+)$/.exec(line);
     if (!match || !validScheduleDate(match[1]) || !scheduleOnDate(entry, match[1])) {
-      showScheduleError(new Error('날짜별 작업은 일정 기간 안의 날짜와 작업 이름을 입력해 주세요.'));
+      showError(new Error('날짜별 작업은 일정 기간 안의 날짜와 작업 이름을 입력해 주세요.'));
       return;
     }
     if (!tasks.some(task => task.date === match[1] && scheduleTitleKey(task.title) === scheduleTitleKey(match[2]))) {
@@ -8643,22 +8673,33 @@ scheduleForm.onsubmit = async event => {
     entry.supplies = byId('schedule-supplies').value.trim();
     entry.reminder = byId('schedule-reminder').value;
     if (entry.reminder && entry.reminder.slice(0, 10) > entry.date) {
-      showScheduleError(new Error('사전 알림을 예정일 이전 또는 당일로 설정해 주세요.'));
+      showError(new Error('사전 알림을 예정일 이전 또는 당일로 설정해 주세요.'));
       return;
     }
   }
   entry.pickup = entry.kind === 'e' && pickupEnabled.checked ? pickupTime.value : '';
   if (!validScheduleDate(entry.date) || (named && !entry.title) ||
       (entry.kind === 'e' && pickupEnabled.checked && !/^\d{2}:\d{2}$/.test(entry.pickup))) {
-    showScheduleError(new Error('날짜, 일정 이름 또는 픽업 시간을 확인해 주세요.'));
+    showError(new Error('날짜, 일정 이름 또는 픽업 시간을 확인해 주세요.'));
     return;
+  }
+  const repeat = !editing && timed ? Number(byId('schedule-repeat').value) : 1;
+  if (repeat > 1 && (entry.end || entry.tasks?.length || entry.reminder)) {
+    showError(new Error('연속 일정, 날짜별 작업 또는 알림이 있는 일정은 한 건씩 등록해 주세요.'));
+    return;
+  }
+  const entries = [entry];
+  for (let week = 1; week < repeat; week++) {
+    entries.push({...entry, date: offsetDay(entry.date, week * 7), id: newId()});
   }
   saveButton.disabled = true;
   try {
     await withSchedule(state => {
       const index = state.events.findIndex(item => item.id === editing);
       if (editing && index === -1) throw new Error('이미 삭제된 일정입니다.');
-      if (state.events.some(item => item.id !== editing && eventSlot(item) === eventSlot(entry))) {
+      if (state.events.some(item => item.id !== editing && entries.some(candidate =>
+          eventSlot(item) === eventSlot(candidate) && (candidate.kind !== 'golf-plan' ||
+            !item.time || !candidate.time || item.time === candidate.time)))) {
         throw new Error('해당 날짜에 같은 종류의 일정이 이미 있습니다. 기존 일정을 수정해 주세요.');
       }
       if (editing) {
@@ -8677,7 +8718,7 @@ scheduleForm.onsubmit = async event => {
         const completedAt = state.events[index].completedAt;
         state.events[index] = {...entry, ...(source ? {diarySource: source} : {}), ...(completedAt ? {completedAt} : {})};
       }
-      else state.events.push(entry);
+      else state.events.push(...entries);
       writeSchedule(state);
     });
     selectedDay = entry.date;
@@ -8685,10 +8726,11 @@ scheduleForm.onsubmit = async event => {
     bulkMonth.value = displayedMonth;
     resetScheduleForm();
     await refreshSchedule();
-    scheduleStatus.textContent = editing ? '일정을 수정했습니다.' : '일정을 등록했습니다.';
+    feedback.textContent = editing ? '일정을 수정했습니다.' : repeat > 1 ? repeat + '건의 일정을 등록했습니다.' : '일정을 등록했습니다.';
+    scheduleStatus.textContent = feedback.textContent;
     checkPickupAlerts();
   } catch (error) {
-    showScheduleError(error);
+    showError(error);
   } finally {
     saveButton.disabled = false;
   }
@@ -8862,7 +8904,7 @@ async function checkPickupAlerts() {
   }
 }
 
-for (const kind of ['personal', 'farm-visit', 'farm-work', 'golf-plan', 'swim-plan', 'gym-plan']) scheduleKind.append(option(scheduleKinds[kind].label, kind));
+for (const kind of ['personal', 'golf-plan', 'workout-plan', 'swim-plan', 'gym-plan', 'farm-visit', 'farm-work']) scheduleKind.append(option(scheduleKinds[kind].label, kind));
 for (const kind of monthlyKinds) {
   scheduleKind.append(option(scheduleKinds[kind].label, kind));
   if (scheduleKinds[kind].shift) {
@@ -8882,7 +8924,26 @@ for (const kind of monthlyKinds) {
 byId('calendar-prev').onclick = () => moveCalendar(-1);
 byId('calendar-next').onclick = () => moveCalendar(1);
 byId('schedule-cancel').onclick = resetScheduleForm;
-scheduleKind.onchange = scheduleFields;
+function chooseScheduleKind() {
+  if (scheduleKind.value === 'golf-plan' && !scheduleTitle.value.trim()) scheduleTitle.value = '스크린골프';
+  else if (scheduleKind.value !== 'golf-plan' && scheduleTitle.value === '스크린골프' &&
+      scheduleTitle.dataset.autoGolf === 'true') scheduleTitle.value = '';
+  scheduleTitle.dataset.autoGolf = String(scheduleKind.value === 'golf-plan' && scheduleTitle.value === '스크린골프');
+  scheduleFields();
+}
+scheduleTitle.addEventListener('input', () => { delete scheduleTitle.dataset.autoGolf; });
+scheduleKind.onchange = chooseScheduleKind;
+for (const button of byId('schedule-quick-types').querySelectorAll('button')) {
+  button.onclick = () => {
+    scheduleKind.value = button.dataset.scheduleKind;
+    chooseScheduleKind();
+  };
+}
+scheduleForm.addEventListener('invalid', event => {
+  const advanced = byId('schedule-advanced');
+  if (advanced.contains(event.target)) advanced.open = true;
+  byId('schedule-form-status').textContent = '저장 실패 · 표시된 입력 항목을 확인해 주세요.';
+}, true);
 pickupEnabled.onchange = scheduleFields;
 bulkMonth.value = displayedMonth;
 resetScheduleForm();
