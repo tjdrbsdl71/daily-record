@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-11-30-workout-calendar-facilities">
+<meta name="app-revision" content="2026-12-01-home-overview">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -199,7 +199,6 @@ main{padding-bottom:calc(70px + env(safe-area-inset-bottom,0px))}
 .inline-actions>.app-records-callout{margin:0}
 #app-today-section{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 6px;padding:4px 7px}
 #app-today-heading{grid-area:1/1}
-#app-today-section .home-chevron{grid-area:1/2}
 #app-today-list{grid-column:1/-1;display:block;overflow:visible;white-space:normal;border-left:0;padding:0 0 2px}
 #app-today-list li{line-height:1.35;padding:2px 0;overflow-wrap:anywhere}
 #app-today-list li+li::before{content:none}
@@ -326,6 +325,30 @@ button[data-record-action=delete]{background:#fbe8eb;color:#8a253c}
 button[data-record-action=quiet]{background:#eef0f3;color:#354354}
 #save:not(:disabled){background:#124a91;color:#fff}
 @media(max-width:355px){#app-top .app-quick button{font-size:.69rem}}
+#app-today-section{display:block;padding:6px 9px}
+#home-schedule-details>summary{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:44px;cursor:pointer;list-style:none}
+#home-schedule-summary{display:block;min-width:0}
+#app-today-heading{display:block;font-weight:750;font-size:1rem}
+#home-schedule-details>summary::-webkit-details-marker{display:none}
+#home-schedule-details>summary::after{content:'▸';color:#405a77}
+#home-schedule-details[open]>summary::after{content:'▾'}
+#home-schedule-preview{display:grid;gap:3px;margin:0 0 5px;padding:0;list-style:none;font-size:.85rem;color:#234462}
+#home-schedule-preview>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#home-schedule-details[open] #home-schedule-preview{display:none}
+#app-today-list{margin:0 0 5px;border:0;padding:0;list-style:none}
+#app-today-section .home-chevron{width:auto;min-height:44px;padding:0 8px;font-size:.82rem}
+.home-date-controls{gap:4px}
+#home-record-prev,#home-record-next{width:44px;min-height:44px}
+#home-record-date,#home-record-today,#home-record-all{min-height:44px}
+#app-top .app-quick button[aria-current=page]{outline:2px solid #0e3d73;outline-offset:1px}
+#home-tabs button[aria-current=page]{box-shadow:inset 0 3px #0756aa}
+#home-totals{gap:5px;padding:6px;background:transparent;border:0;box-shadow:none}
+#home-totals>div,#home-totals>div+div{min-width:0;padding:8px;border:1px solid var(--app-border);border-radius:12px;background:#fffcf5}
+#home-totals>div+div{background:#f5f9fd}
+#home-totals dd{margin-left:auto;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#home-totals dd,#home-totals dt{min-width:0}
+#home-today-balance{font-size:.98rem}
+@media(max-width:355px){.home-date-controls{grid-template-columns:minmax(0,1fr) auto 44px 44px}.home-date-controls label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
 </style>
 </head>
 <body>
@@ -351,9 +374,12 @@ button[data-record-action=quiet]{background:#eef0f3;color:#354354}
 </div>
 <div id="app-home">
 <section id="app-today-section" aria-labelledby="app-today-heading">
-<h2 id="app-today-heading">오늘 일정</h2>
-<ul id="app-today-list" tabindex="0" aria-label="오늘 일정 목록"></ul>
-<button class="home-chevron" type="button" data-app-route="calendar" aria-label="오늘 일정 자세히 보기">›</button>
+<details id="home-schedule-details">
+<summary><span id="home-schedule-summary"><span id="app-today-heading" role="heading" aria-level="2">오늘 일정</span>
+<span id="home-schedule-preview"></span></span></summary>
+<ul id="app-today-list" aria-label="오늘 일정 상세"></ul>
+<button class="home-chevron" type="button" data-app-route="calendar">월간 달력 ›</button>
+</details>
 </section>
 <details id="home-week"><summary>일주일 일정 보기</summary><div id="home-week-list"></div></details>
 <div class="home-date-controls">
@@ -5944,6 +5970,23 @@ function renderHomeToday() {
   list.replaceChildren();
   const schedules = availableScheduleEvents();
   const events = scheduledOnDay(schedules, today, true);
+  const priority = event => scheduleKinds[event.kind].renewal ? 0 : event.pickup ? 1 :
+    scheduleKinds[event.kind].shift || scheduleKinds[event.kind].facility ? 2 : event.completedAt ? 4 : 3;
+  const important = [...events].sort((a, b) => priority(a) - priority(b)).slice(0, 2);
+  const preview = byId('home-schedule-preview');
+  preview.replaceChildren();
+  for (const label of important.length ? important.map(event =>
+    eventDayLabel(event, today) + (event.pickup ? ' · 픽업 ' + event.pickup : '') + (event.completedAt ? ' · 완료' : '')) :
+    ['등록된 일정이 없습니다.']) {
+    const item = document.createElement('span');
+    item.textContent = label;
+    preview.append(item);
+  }
+  if (events.length > important.length) {
+    const more = document.createElement('span');
+    more.textContent = '외 ' + (events.length - important.length) + '건';
+    preview.append(more);
+  }
   const week = byId('home-week-list');
   week.replaceChildren();
   const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
@@ -6527,15 +6570,17 @@ function renderTodayRecords() {
   const day = picker.value;
   byId('home-record-label').textContent = day === today ? '오늘 기록' : day + ' 기록';
   const records = unifiedRecords.filter(record => record.date === day && !recordEnergy.get(record.id)?.replacedBreakfast);
-  byId('home-record-count').textContent = records.filter(record => !record.hiddenFromLists).length + '건';
   const defaultBreakfast = byId('home-default-breakfast');
   const breakfast = energyForDay(day);
-  defaultBreakfast.hidden = !breakfast.breakfast || byId('app-today-records').hidden;
+  const visibleCount = records.filter(record => !record.hiddenFromLists).length;
+  const showBreakfast = breakfast.breakfast && visibleCount < 5;
+  byId('home-record-count').textContent = visibleCount + '건';
+  defaultBreakfast.hidden = !showBreakfast || byId('app-today-records').hidden;
   byId('home-default-breakfast-kcal').textContent = '+' + calorieNumber(breakfast.breakfastCalories);
   const hidden = records.filter(record => record.hiddenFromLists);
   byId('home-hidden-toggle').textContent = '숨긴 기록 보기 (' + hidden.length + '건)';
   renderCompactRecords(byId('home-hidden-records'), hidden, '이 날짜에 숨긴 기록이 없습니다.');
-  renderCompactRecords(byId('app-today-records'), records, '선택한 날짜에 저장한 기록이 없습니다.', false, 8);
+  renderCompactRecords(byId('app-today-records'), records, showBreakfast ? '' : '선택한 날짜에 저장한 기록이 없습니다.', false, 5);
 }
 
 function renderHomeTotals() {
@@ -6993,7 +7038,7 @@ function initializeLayout() {
   const recordToggle = byId('home-record-toggle');
   function showRecords(expanded) {
     recordList.hidden = !expanded;
-    byId('home-default-breakfast').hidden = !expanded || !energyForDay(byId('home-record-date').value || todayDate()).breakfast;
+    renderTodayRecords();
     recordToggle.setAttribute('aria-expanded', String(expanded));
   }
   recordToggle.onclick = () => showRecords(recordList.hidden);
