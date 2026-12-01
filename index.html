@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-01-entry-layout">
+<meta name="app-revision" content="2026-12-01-calendar-header">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -26,8 +26,12 @@ button:disabled{opacity:.6}
 #error{color:#9b1c1c}
 #status,#voice-status,#error{margin:8px 0}
 #voice-preview{padding:8px 12px;background:#edf4ff;border-radius:8px;overflow-wrap:anywhere}
-.calendar-nav{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:8px;text-align:center}
-.calendar-nav button{padding:8px;font-size:26.4px}
+.calendar-header{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:6px}
+.calendar-header h2{margin:0;font-size:clamp(.9rem,4.5vw,1.25rem);white-space:nowrap}
+.calendar-nav{display:flex;align-items:center;gap:2px;white-space:nowrap}
+.calendar-nav button{width:40px;min-height:44px;margin:0;padding:0;font-size:1.05rem}
+#calendar-month{font-size:clamp(.82rem,3.9vw,1rem);font-weight:700}
+@media(max-width:300px){.calendar-nav button{width:36px}}
 .calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}
 .calendar-grid>span{align-self:center;font-size:0.85rem}
 .calendar-day{display:flex;flex-direction:column;align-items:center;gap:3px;margin:0;padding:5px 0;min-height:58px;background:#f4f6fa;color:#222;border:1px solid #dae1ec;font-size:0.85rem}
@@ -949,12 +953,14 @@ button[data-record-action=quiet]{background:#eef0f3;color:#354354}
 <p id="workout-calorie-note"></p>
 </section>
 <section id="calendar-section" aria-labelledby="calendar-heading">
+<header class="calendar-header">
 <h2 id="calendar-heading">월간 일정</h2>
-<div class="calendar-nav">
-<button id="calendar-prev" type="button" aria-label="이전 달">‹</button>
-<h3 id="calendar-month" aria-live="polite"></h3>
-<button id="calendar-next" type="button" aria-label="다음 달">›</button>
+<div class="calendar-nav" role="group" aria-label="월 이동">
+<button id="calendar-prev" type="button" aria-label="이전 달">〈</button>
+<span id="calendar-month" aria-live="polite"></span>
+<button id="calendar-next" type="button" aria-label="다음 달">〉</button>
 </div>
+</header>
 <div class="calendar-grid" aria-hidden="true">
 <span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>
 </div>
