@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-01-numeric-time-inputs">
+<meta name="app-revision" content="2026-12-01-calorie-inference">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -1826,6 +1826,9 @@ function renderRecordArticle(record, amounts) {
   const energy = displayedRecordEnergy(record);
   cardLines(article, [
     ...(energy.workout ? ['운동 추가 소모 −약 ' + calorieNumber(energy.workout)] : []),
+    ...(energy.review ? ['칼로리 확인 필요 · 수정에서 음식 종류·양 또는 섭취 kcal를 입력하세요. 운동은 종류와 시간을 확인해 주세요.'] : []),
+    ...(energy.workout && !Number.isFinite(record.fitness?.activeKcal) && !Number.isInteger(record.fitness?.intensity) && isWorkoutRecord(record)
+      ? ['운동량은 기록 체중과 기본 강도를 사용한 추정치입니다.'] : []),
     ...energy.foods.map(food => food.name + (food.portion ? ' (' + food.portion + ')' : '') + ' +약 ' + calorieNumber(food.kcal)),
   ]);
   if (typeof record.voiceOriginal === 'string' && record.voiceOriginal) {
@@ -1861,10 +1864,10 @@ function voiceMemoKey(text) {
 async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', startedAt} = {}) {
   if (editorSaving || foodPhotoBusy) return;
   const editorText = memo.value.trim();
-  const cleanMemo = workoutMemo(editorText);
+  const cleanMemo = workoutMemo(withoutEnergyPrefix(editorText));
   updateAnalysis();
   const previousId = editingId;
-  const draft = {date: date.value, category: cleanMemo !== editorText && !categoryOverride ? classifyDiary(cleanMemo) : category.value, memo: cleanMemo};
+  const draft = {date: date.value, category: category.value, memo: cleanMemo};
   if (byId('reference-record').checked) draft.referenceOnly = true;
   if (byId('entry-shared-meal').checked) draft.sharedMeal = true;
   if (categoryWasChosen) draft.categoryManual = true;
@@ -1957,7 +1960,7 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
       if (canSplit && fromVoice && rawSpeech && !priorMemo.trim()) {
         drafts = prepareSpeechRecords(draft, rawSpeech, spokenDay, recordTimeField.value);
       } else if (canSplit && !fromVoice) {
-        const candidates = prepareSpeechRecords(draft, draft.memo, todayDate(), recordTimeField.value);
+        const candidates = prepareSpeechRecords(draft, editorText, todayDate(), recordTimeField.value);
         if (candidates.length > 1) drafts = candidates.map(({voiceOriginal, ...item}) => item);
       }
       if (!previousId) drafts = drafts.flatMap(item => {
@@ -1992,6 +1995,7 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
             sameFitness(record.fitness, item.fitness) && sameTracking(record, item);
         });
       });
+      const duplicateWarning = !previousId && pending.some(item => records.some(record => possibleCalorieDuplicate(item, record)));
       if (!pending.length) {
         if (draft.foodItems) {
           report('같은 날짜와 시각에 동일한 음식 기록이 있습니다. 초안을 확인해 주세요.', true);
@@ -2084,7 +2088,7 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
       }
       render(records);
       report(previousId ? '수정한 기록을 저장했습니다.' : pending.map(recordSaveMessage).join(' '));
-      if (activeAppScreen === 'entry') showEntrySaveResult(previousId ? [draft] : pending);
+      if (activeAppScreen === 'entry') showEntrySaveResult(previousId ? [draft] : pending, duplicateWarning);
     });
   } catch (error) {
     report(error.message, true);
@@ -5434,7 +5438,7 @@ function ledgerGroup(record, flow) {
 }
 
 function isWorkoutRecord(record) {
-  if (record.referenceOnly || validGolfOutcome(record.golfOutcome)) return false;
+  if (record.referenceOnly || record.category === '식사' || energyCategoryPrefix(record.memo)?.[1] === '식사' || validGolfOutcome(record.golfOutcome)) return false;
   if (validGolf(record.golf)) return true;
   if (record.category === '스크린골프' && workoutFields(record.memo)) return true;
   if (record.fitness?.type || record.category === '운동') return true;
@@ -6293,7 +6297,17 @@ function moveStatTail(form, label) {
   appScreens.stats.append(block);
 }
 
+function energyCategoryPrefix(text) {
+  return /^(식사|운동)(?:\s*[:：]\s*|\s+)(\S[\s\S]*)$/u.exec(text.trim());
+}
+
+function withoutEnergyPrefix(text) {
+  return energyCategoryPrefix(text)?.[2] ?? text;
+}
+
 function classifyDiary(text, analysis = analyze(text)) {
+  const prefix = energyCategoryPrefix(cleanSpokenRecord(text));
+  if (prefix) return prefix[1];
   if (expenseSubcategory({category: analysis.category, memo: text}, analysis)) return '지출';
   if (siblingShopVisit(text)) return '방문·이동';
   if (explicitDiaryPlan(text) && !completedDiaryPlan(text)) return '일정';
@@ -6303,9 +6317,12 @@ function classifyDiary(text, analysis = analyze(text)) {
   if (repActivity(text)) return '운동';
   if (/병원|의원|진료|치료/.test(text) && /예약|방문|진료|치료|병원|의원/.test(text)) return '병원';
   const meal = mealSlotDetails({memo: text});
+  if (ambiguousRiceCake(text) && /먹었|먹음|섭취|식사|간식/u.test(text) && !/예정|안\s*먹|못\s*먹/u.test(text)) return '식사';
   if (meal?.brief || meal?.skipped || mealEstimate(text, false, true).length || plannedMeal({memo: text}) ||
       meal && /먹었|먹음|먹어요|마셨|섭취/.test(text)) return '식사';
   if (analysis.category !== '일상') return analysis.category;
+  if (/먹었|먹음|마셨|마심|섭취/u.test(text) &&
+      !/예정|안\s*먹|못\s*먹|욕\s*먹|겁\s*먹|나이(?:를)?\s*먹|약(?:을)?\s*먹/u.test(text)) return '식사';
   if (/약속|예정|예약/.test(text)) return '일정';
   if (/방문|이동|귀가/.test(text)) return '방문·이동';
   return '기타';
@@ -6333,11 +6350,12 @@ function speechActivity(source, fallback, relativeBase) {
   const clean = cleanSpokenRecord(source);
   const {day, text} = appointmentDate(clean, fallback, relativeBase);
   const category = classifyDiary(text);
-  const body = text.replace(/^지금\s+/, '').trim();
-  const reps = repActivity(body, true);
+  const body = withoutEnergyPrefix(text).replace(/^지금\s+/, '').trim();
+  const display = withoutEnergyPrefix(clean);
+  const reps = category === '식사' ? null : repActivity(body, true);
   if (reps) return {date: day, category: '운동', memo: reps.name + ' ' + reps.count + '회'};
   const fitness = ['운동', '스크린골프'].includes(category) ? workoutFields(body) : null;
-  if (fitness) return {date: day, category, memo: clean, fitness};
+  if (fitness) return {date: day, category, memo: display, fitness};
   const tobacco = /^담배\s*(?:(\d+)\s*(갑|보루|개)\s*,?\s*)?([\d,영공일이삼사오육칠팔구천백십억만\s]+)원\s*(?:어치\s*)?(?:구입|구매|샀어|샀어요|결제|지출)[.!?]?$/u.exec(body);
   if (tobacco) {
     const cost = parseWon(tobacco[3]);
@@ -6346,12 +6364,12 @@ function speechActivity(source, fallback, relativeBase) {
     if (validTobacco(details)) return {date: day, category: '지출',
       memo: '담배 구매 ' + (quantity ? quantity + details.unit + ' · ' : '') + moneyText(cost), tobacco: details};
   }
-  return {date: day, category, memo: category === '기타' ? source.trim() : clean};
+  return {date: day, category, memo: category === '기타' ? source.trim() : display};
 }
 
 function prepareSpeechRecords(draft, raw, spokenDay, selectedTime) {
   const source = raw.trim();
-  const clauses = workoutMemo(source).split(/\s+(?:그리고|그다음에|그다음)\s+|(?<=[.!?。！？])\s+|[,，]\s+(?=담배|걷기|수영|팔굽혀펴기|뒤꿈치|실내자전거|스크린골프|병원)/u).filter(Boolean);
+  const clauses = energyCategoryPrefix(cleanSpokenRecord(source)) ? [source] : workoutMemo(source).split(/\s+(?:그리고|그다음에|그다음)\s+|(?<=[.!?。！？])\s+|[,，]\s+(?=담배|걷기|수영|팔굽혀펴기|뒤꿈치|실내자전거|스크린골프|병원)/u).filter(Boolean);
   const firstDay = speechDate(cleanSpokenRecord(source), draft.date, spokenDay).day;
   const prepare = clause => {
     const time = memoClock(clause);
@@ -6468,7 +6486,7 @@ function newTimedRecord(record, savedAt = new Date()) {
   const saved = withRecordTimes({...data, ...(activity ? {time: activity} : fallback ? {eventTime: fallback} : {}),
     savedAt: savedAt.toISOString()}, savedAt);
   if (meal?.brief) saved.basicMealCalories = mealDefaults()[meal.slot];
-  if (record.category === '식사' && !record.foodItems) saved.mealEstimateVersion = 2;
+  if (record.category === '식사' && !record.foodItems) saved.mealEstimateVersion = 3;
   return saved;
 }
 
@@ -6562,7 +6580,8 @@ function recordListValues(record) {
     addMoney(flow.income, true);
     addMoney(flow.expense, false);
   }
-  const {workout, foods, missingDefault} = displayedRecordEnergy(record);
+  const {workout, foods, missingDefault, review} = displayedRecordEnergy(record);
+  if (review) metrics.push({text: '칼로리 확인 필요', tone: 'neutral'});
   if (missingDefault) metrics.push({text: '기본값 미설정', tone: 'neutral'});
   if (foods.length) metrics.push({text: '+' + calorieNumber(foods.reduce((sum, item) => sum + item.kcal, 0)), tone: 'debit'});
   if (workout) metrics.push({text: '−' + calorieNumber(workout), tone: 'credit'});
@@ -6938,13 +6957,18 @@ function clearEntrySaveResult() {
   byId('editor-section').hidden = false;
 }
 
-function showEntrySaveResult(records) {
+function showEntrySaveResult(records, duplicateWarning = false) {
   const items = byId('entry-save-items');
   items.replaceChildren(...records.map(record => {
     const item = document.createElement('li');
     item.textContent = recordSaveMessage(record);
     return item;
   }));
+  if (duplicateWarning) {
+    const warning = document.createElement('li');
+    warning.textContent = '중복 가능성 · 같은 날짜에 비슷한 식사 또는 운동 기록이 있습니다. 기록 보기에서 확인하세요.';
+    items.append(warning);
+  }
   byId('editor-section').hidden = true;
   byId('entry-save-result').hidden = false;
   byId('entry-save-heading').focus();
@@ -7203,7 +7227,7 @@ const foodServings = [
   ['된장찌개', '된장\\s*찌개', 180, 350], ['김밥', '김밥', 400, 250],
   ['라면', '라면', 500, 120], ['비빔밥', '비빔밥', 600, 450],
   ['흰쌀밥', '흰쌀밥|쌀밥|공깃밥|공기밥|밥', 310, 210],
-  ['계란', '삶은\\s*계란|계란|달걀', 75, 50], ['바나나', '바나나', 105, 120],
+  ['계란', '삶은\\s*(?:계란|달걀)|계란|달걀', 75, 50], ['귤', '귤', 40, 80], ['바나나', '바나나', 105, 120],
   ['단감', '단감', 105, 150], ['홍시', '홍시|연시', 105, 150], ['곶감', '곶감', 75, 30],
   ['사과', '사과', 95, 180], ['식빵', '식빵', 85, 32],
   ['샌드위치', '샌드위치', 400, 200], ['치킨', '치킨', 280, 100],
@@ -7244,7 +7268,11 @@ function repActivity(text, exact = false) {
   return null;
 }
 
-function mealEstimate(text, mealRecord = false, current = false) {
+function ambiguousRiceCake(text) {
+  return /(?:^|[\s,·])떡(?=$|[\s,.!?]|[을를은는이](?=[\s,.!?]|$))/u.test(text);
+}
+
+function mealEstimate(text, mealRecord = false, current = false, missingPortions) {
   const memo = text.normalize('NFKC').trim();
   if (/예정|먹을\s*(?:예정|거)|안\s*먹|못\s*먹|먹지\s*않|먹지는\s*않/.test(memo)) return [];
   const consumed = /먹었|먹음|먹어요|먹고|먹은|마셨|마심|섭취/.test(memo);
@@ -7263,9 +7291,16 @@ function mealEstimate(text, mealRecord = false, current = false) {
     const portion = portions.exec(tail);
     const barePersimmon = /^(?:단감|홍시|연시|곶감)[.!?。！？]*$/u.test(memo);
     if (!mealCue && !portion && !barePersimmon) continue;
+    if (!portion && (missingPortions || name === '귤' || /^(?:\s|은|는|을|를)*(?:조금|몇\s*개|약간|일부|양\s*미상)/u.test(tail))) {
+      missingPortions?.add(name);
+      continue;
+    }
     const quantity = portion ? countValue(portion[1]) : 1;
     const weightUnit = portion && /^(?:g|그램|ml|밀리리터)$/i.test(portion[2]);
-    if (weightUnit && !grams) continue;
+    if (weightUnit && !grams) {
+      missingPortions?.add(name);
+      continue;
+    }
     const estimate = Math.round(kcal * quantity / (weightUnit ? grams : 1));
     if (Number.isFinite(estimate) && estimate >= 0 && estimate <= 15000) items.push({name, kcal: estimate});
   }
@@ -7291,6 +7326,21 @@ function workoutMemo(text) {
 }
 
 function workoutDuration(text) {
+  const start = diaryClock(text);
+  if (start) {
+    const tail = text.slice(start.end);
+    const connector = /^\s*(부터|에서|[~～–—-])\s*/u.exec(tail);
+    const endText = connector ? tail.slice(connector[0].length) : '';
+    const startPeriod = /^(오전|오후|아침|저녁|밤|새벽)/u.exec(text.slice(start.start))?.[0];
+    const end = diaryClock(endText);
+    if (end?.start === 0) {
+      const adjustedEnd = startPeriod && !/^(?:오전|오후|아침|저녁|밤|새벽)/u.test(endText) && /^\d{0,2}[^:]*시/u.test(endText)
+        ? diaryClock(startPeriod + ' ' + endText)?.time ?? end.time : end.time;
+      const minutes = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+      const elapsed = (minutes(adjustedEnd) - minutes(start.time) + 1440) % 1440;
+      if (elapsed) return elapsed;
+    }
+  }
   const durationText = text.normalize('NFKC').replace(diaryClockPattern, '$1 ');
   const match = /(?<![\d가-힣.])(?:(\d+|한|두|세|네|[일이삼사오육칠팔구십]+)\s*시간(?:\s*(반|(?:\d+|[일이삼사오육칠팔구십]+|서른|마흔|쉰)\s*분))?|(\d+|[일이삼사오육칠팔구십]+|서른|마흔|쉰)\s*분)/u.exec(durationText);
   if (!match) return 0;
@@ -7445,17 +7495,57 @@ function mealDefaults(legacy = false) {
   return values;
 }
 
+function calorieDuplicateKey(record) {
+  if (record.referenceOnly || record.sharedMeal || plannedMeal(record)) return '';
+  const text = withoutEnergyPrefix(record.memo);
+  if (record.category === '식사') {
+    const foods = record.foodItems ?? mealEstimate(text, true, true);
+    if (foods.length) return JSON.stringify(['식사', foods.map(food => [food.name, food.kcal]).sort()]);
+    const slot = mealSlotDetails(record);
+    if (slot?.brief) return '기본 식사:' + slot.slot;
+  }
+  if (record.category === '운동') {
+    const fitness = record.fitness ?? workoutFields(text);
+    if (fitness?.type && fitness.minutes) return JSON.stringify(['운동', fitness.type, fitness.minutes]);
+    const reps = repActivity(text);
+    if (reps) return JSON.stringify(['운동', reps.name, reps.count]);
+  }
+  return '';
+}
+
+function possibleCalorieDuplicate(record, other) {
+  if (record.date !== other.date) return false;
+  const first = activityClock(record);
+  const second = activityClock(other);
+  if (first && second && first !== second) return false;
+  const key = calorieDuplicateKey(record);
+  return Boolean(key && key === calorieDuplicateKey(other));
+}
+
 function mealSignature(record, foods) {
   if (!foods.length) return '';
   const meal = mealSlot(record.memo);
   return JSON.stringify([record.date, meal, foods.map(food => food.name + ':' + food.kcal).sort()]);
 }
 
+function calorieReview(record, workout, foods) {
+  if (record.referenceOnly || record.sharedMeal || plannedMeal(record) ||
+      mealSlotDetails(record)?.skipped || /안\s*먹|못\s*먹|예정/u.test(record.memo)) return false;
+  if (record.category === '식사' || energyCategoryPrefix(record.memo)?.[1] === '식사' ||
+      classifyDiary(record.memo) === '식사') {
+    return !record.foodItems?.length && (!foods.length && !mealSlotDetails(record)?.brief || ambiguousRiceCake(record.memo));
+  }
+  return isWorkoutRecord(record) && !workout && !Number.isFinite(record.fitness?.activeKcal);
+}
+
 function energyForRecord(record) {
   if (record.referenceOnly) return {workout: 0, foods: []};
+  const missingPortions = record.mealEstimateVersion >= 3 ? new Set() : undefined;
+  const text = plannedMeal(record) ? record.memo.replace(/예정|먹을\s*(?:거|것)/g, '') : record.memo;
+  const meal = record.category === '식사' || energyCategoryPrefix(record.memo)?.[1] === '식사';
   return {workout: activeCalories(record, energyWeight(record.date)),
-    foods: record.sharedMeal ? [] : record.foodItems ?? mealEstimate(plannedMeal(record) ?
-      record.memo.replace(/예정|먹을\s*(?:거|것)/g, '') : record.memo, record.category === '식사', record.mealEstimateVersion === 2)};
+    foods: record.sharedMeal ? [] : record.foodItems ?? mealEstimate(text, meal, record.mealEstimateVersion >= 2, missingPortions),
+    missingPortions};
 }
 
 function calorieNumber(value) {
@@ -7665,7 +7755,7 @@ function renderEnergy(records) {
   }
   for (const record of records) {
     if (!validScheduleDate(record.date)) continue;
-    let {workout, foods} = energyForRecord(record);
+    let {workout, foods, missingPortions} = energyForRecord(record);
     let alreadyCountedPlan = false;
     if (plannedMeal(record)) {
       const signature = mealSignature(record, foods);
@@ -7696,7 +7786,9 @@ function renderEnergy(records) {
           [{name: '기본 ' + meal.slot + ' 식사', kcal: meal.amount}];
       }
     }
-    recordEnergy.set(record.id, {workout, foods, missingDefault,
+    const review = !alreadyCountedPlan && !skipped && !Number.isFinite(calories) &&
+      (!meal?.brief && Boolean(missingPortions?.size) || calorieReview(record, workout, foods));
+    recordEnergy.set(record.id, {workout, foods, missingDefault, review,
       replacedBreakfast: Boolean(record.automaticBreakfast && manualBreakfasts.has(record.date))});
     if (!exercise && !foods.length && !breakfast) continue;
     const previous = energyDays.get(record.date) ?? {workout: 0, intake: 0, meals: 0};
