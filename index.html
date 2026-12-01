@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-01-calendar-keypad">
+<meta name="app-revision" content="2026-12-01-mobile-overview">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -364,6 +364,19 @@ button[data-record-action=quiet]{background:#eef0f3;color:#354354}
 #schedule-advanced>summary{min-height:40px;align-content:center;cursor:pointer;font-weight:700}
 #schedule-form-status{margin-block:4px;overflow-wrap:anywhere}
 #schedule-form-status:empty{display:none}
+#home-calories{padding:7px 9px}
+#home-calories h2{margin:0 0 5px;font-size:1rem}
+#home-calories dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin:0;text-align:center}
+#home-calories dl>div+div{border-inline-start:1px solid var(--app-border)}
+#home-calories dt{font-size:.78rem}
+#home-calories dd{margin:0;font-size:clamp(1rem,5vw,1.35rem);font-variant-numeric:tabular-nums;font-weight:750;overflow-wrap:anywhere}
+#home-calories dd small{font-size:.65em}
+#app-today-records>.compact-record-row{margin-block:0}
+#schedule-entry,#calendar-management{margin:7px 0}
+#schedule-entry>summary,#calendar-management>summary{min-height:44px;padding:6px 8px;align-content:center;cursor:pointer;font-weight:700}
+#schedule-entry>summary{color:#19497e;background:#e8f3fc;border-radius:10px}
+#schedule-entry #schedule-form{margin-block:5px}
+#calendar-management>details{margin-block:6px}
 </style>
 </head>
 <body>
@@ -396,6 +409,14 @@ button[data-record-action=quiet]{background:#eef0f3;color:#354354}
 <button class="home-chevron" type="button" data-app-route="calendar">월간 달력 ›</button>
 </details>
 <details id="home-week"><summary>일주일 일정 보기</summary><div id="home-week-list"></div></details>
+</section>
+<section id="home-calories" aria-labelledby="home-calories-heading">
+<h2 id="home-calories-heading">오늘 칼로리 현황</h2>
+<dl>
+<div><dt>섭취</dt><dd id="home-calories-intake" class="value-debit"></dd></div>
+<div><dt>운동 소모</dt><dd id="home-calories-energy" class="value-credit"></dd></div>
+<div><dt>남은 칼로리</dt><dd id="home-calories-balance"></dd></div>
+</dl>
 </section>
 <div class="home-date-controls">
 <label for="home-record-date">기록 날짜</label>
@@ -921,15 +942,12 @@ button[data-record-action=quiet]{background:#eef0f3;color:#354354}
 <span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>
 </div>
 <div id="calendar-days" class="calendar-grid" aria-label="날짜 선택"></div>
-<p><span class="schedule-badge schedule-actual">완료 활동</span> 색상으로 실제 기록을 구분합니다.</p>
-<ul id="shift-legend" aria-label="근무 색상"></ul>
+<h3 id="schedule-day"></h3>
+<div id="schedule-list"></div>
+<details id="schedule-entry">
+<summary id="schedule-entry-toggle">＋ 일정 추가</summary>
 <form id="schedule-form">
 <h4 id="schedule-form-title">간편 일정 등록</h4>
-<div id="schedule-quick-types" role="group" aria-label="자주 쓰는 일정 종류">
-<button type="button" data-schedule-kind="golf-plan">스크린골프</button>
-<button type="button" data-schedule-kind="workout-plan">운동</button>
-<button type="button" data-schedule-kind="personal">개인 일정</button>
-</div>
 <div id="schedule-quick-fields">
 <div><label for="schedule-date">날짜</label><input id="schedule-date" type="date" required></div>
 <div><label for="schedule-kind">일정 종류</label><select id="schedule-kind"></select></div>
@@ -938,6 +956,12 @@ button[data-record-action=quiet]{background:#eef0f3;color:#354354}
 </div>
 <details id="schedule-advanced">
 <summary>상세 설정</summary>
+<div id="schedule-quick-types" role="group" aria-label="자주 쓰는 일정 종류">
+<button type="button" data-schedule-kind="golf-plan">스크린골프</button>
+<button type="button" data-schedule-kind="workout-plan">운동</button>
+<button type="button" data-schedule-kind="personal">개인 일정</button>
+</div>
+
 <div id="schedule-end-field" hidden><label for="schedule-end">종료일 (연속 일정)</label><input id="schedule-end" type="date"></div>
 <div id="schedule-time-options"><div id="schedule-half-hour"></div>
 <label for="schedule-golf-people">참석자 (선택)</label><input id="schedule-golf-people" maxlength="200"></div>
@@ -962,11 +986,14 @@ button[data-record-action=quiet]{background:#eef0f3;color:#354354}
 </div>
 </details>
 <button id="schedule-save" type="submit">일정 저장</button>
-<p id="schedule-form-status" role="status"></p>
 <button id="schedule-cancel" type="button" hidden>일정 수정 취소</button>
 </form>
-<h3 id="schedule-day"></h3>
-<div id="schedule-list"></div>
+</details>
+<p id="schedule-form-status" role="status"></p>
+<details id="calendar-management">
+<summary>상세 관리</summary>
+<p><span class="schedule-badge schedule-actual">완료 활동</span> 색상으로 실제 기록을 구분합니다.</p>
+<ul id="shift-legend" aria-label="근무 색상"></ul>
 <details><summary>체육센터 휴관·재등록 · 근무표 사진</summary>
 <label for="schedule-photo-reference">일정 사진 선택</label><input id="schedule-photo-reference" type="file" accept="image/*">
 <img id="schedule-photo-preview" class="card-photo" alt="입력 참고용 일정 사진" hidden>
@@ -1010,13 +1037,14 @@ button[data-record-action=quiet]{background:#eef0f3;color:#354354}
 <button type="submit">월별 일정 등록</button>
 </form>
 </details>
-<p id="schedule-status" role="status"></p>
 <details>
 <summary>픽업·시골 일정 알림 설정</summary>
 <p>알림을 받으려면 일정 앱 화면을 열어 두세요. 화면을 닫거나 브라우저가 실행을 중단하면 앱에서 예약 알림을 보낼 수 없습니다. 픽업 일정의 캘린더 알림 파일(.ics)을 휴대폰 캘린더로 가져오고 알림 설정을 확인할 수 있습니다.</p>
 <button id="pickup-notification-test" type="button">알림 허용 및 테스트</button>
 <p id="pickup-notification-status" role="status"></p>
 </details>
+</details>
+<p id="schedule-status" role="status"></p>
 <p id="pickup-alert" role="status" hidden></p>
 <p id="farm-alert" role="status" hidden></p>
 </section>
@@ -6635,6 +6663,17 @@ function renderHomeTotals() {
       node.classList.toggle('value-credit', value >= 0);
     }
   }
+  for (const key of ['intake', 'energy', 'balance']) {
+    const summary = byId('home-calories-' + key);
+    const total = byId('home-today-' + key);
+    const unit = document.createElement('small');
+    unit.textContent = 'kcal';
+    summary.replaceChildren(total.textContent.replace(/kcal$/, ''), unit);
+    if (key === 'balance') {
+      summary.classList.toggle('value-debit', total.classList.contains('value-debit'));
+      summary.classList.toggle('value-credit', total.classList.contains('value-credit'));
+    }
+  }
 }
 
 function moveHomeDate(offset) {
@@ -6938,6 +6977,7 @@ function initializeLayout() {
     resetScheduleForm();
     scheduleKind.value = 'golf-plan';
     chooseScheduleKind();
+    byId('schedule-entry').open = true;
     scheduleTitle.focus();
   }));
   for (const [key, label] of [['golf', '게임 입력·수정'], ['hula', '게임 입력·수정'],
@@ -8565,6 +8605,9 @@ function scheduleFields() {
 function resetScheduleForm() {
   scheduleEditingId = null;
   scheduleForm.reset();
+  byId('schedule-entry').open = false;
+  byId('schedule-entry-toggle').textContent = '＋ 일정 추가';
+  byId('schedule-form-status').textContent = '';
   delete scheduleTitle.dataset.autoGolf;
   scheduleKind.querySelector('option[value="gym-open"]')?.remove();
   scheduleDate.value = selectedDay;
@@ -8579,6 +8622,7 @@ function resetScheduleForm() {
 function editSchedule(event) {
   openAppScreen('calendar');
   if (scheduleKinds[event.kind].renewal) {
+    byId('calendar-management').open = true;
     byId('registration-form').closest('details').open = true;
     byId('registration-month').value = event.scheduleMonth || event.date.slice(0, 7);
     loadRegistrationFields();
@@ -8603,6 +8647,8 @@ function editSchedule(event) {
   pickupEnabled.checked = event.kind === 'e' ? Boolean(event.pickup) : true;
   pickupTime.value = normalizedClock(event.pickup) || '22:00';
   byId('schedule-form-title').textContent = '일정 수정';
+  byId('schedule-entry-toggle').textContent = '일정 수정';
+  byId('schedule-entry').open = true;
   byId('schedule-cancel').hidden = false;
   scheduleFields();
   byId('schedule-advanced').open = Boolean(event.end || event.people || event.tasks?.length ||
@@ -8729,6 +8775,7 @@ scheduleForm.onsubmit = async event => {
     bulkMonth.value = displayedMonth;
     resetScheduleForm();
     await refreshSchedule();
+    byId('schedule-entry-toggle').focus();
     feedback.textContent = editing ? '일정을 수정했습니다.' : repeat > 1 ? repeat + '건의 일정을 등록했습니다.' : '일정을 등록했습니다.';
     scheduleStatus.textContent = feedback.textContent;
     checkPickupAlerts();
@@ -9355,6 +9402,7 @@ for (const [id, kind] of [['farm-plan-visit', 'farm-visit'], ['farm-plan-work', 
     resetScheduleForm();
     scheduleKind.value = kind;
     scheduleFields();
+    byId('schedule-entry').open = true;
     scheduleDate.focus();
   };
 }
