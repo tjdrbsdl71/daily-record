@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-02-home-weight">
+<meta name="app-revision" content="2026-12-02-voice-family">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -304,7 +304,7 @@ html{font-size:110%}
 .home-date-controls input,.home-date-controls button{min-height:42px}
 .home-title{gap:5px}
 .default-breakfast-row{display:flex;align-items:center;gap:5px;min-height:42px;padding:0 7px;font-size:0.827rem}
-#app-top .app-quick{grid-template-columns:repeat(4,minmax(0,1fr))}
+#app-top .app-quick{grid-template-columns:repeat(3,minmax(0,1fr))}
 #app-menu{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 #app-menu .app-menu-button{display:grid;grid-template-columns:auto minmax(0,1fr);text-align:left;align-content:center;column-gap:6px;min-height:64px;padding:8px;overflow-wrap:anywhere}
 .app-menu-metric{grid-column:2;font-size:.75rem;color:#425d77;font-weight:400}
@@ -321,7 +321,6 @@ html{font-size:110%}
 #app-top #app-voice{--quick-bg:#124a91;--quick-fg:#fff;--quick-border:#124a91;font-weight:750}
 #app-top #app-menu-toggle{--quick-bg:#eef0f3;--quick-fg:#26374a;--quick-border:#c4ccd6}
 #app-top #app-write{--quick-bg:#e3f4e9;--quick-fg:#185839;--quick-border:#b0d8bf}
-#app-top #app-photo{--quick-bg:#f0e9fb;--quick-fg:#52327a;--quick-border:#cdbce9}
 #app-top .app-quick button[aria-current=page]{box-shadow:inset 0 0 0 2px currentColor}
 #home-tabs button[aria-current=page]{background:#edf5fd;color:#0756aa;font-weight:750}
 button[data-record-action=edit]{background:#e5f0ff;color:#17497e}
@@ -393,6 +392,13 @@ button[data-record-action=quiet]{background:#eef0f3;color:#354354}
 .entry-memo-save button{box-sizing:border-box;width:100%;min-width:0;min-height:44px;margin:0;padding:5px;font-size:.88rem;white-space:normal;overflow-wrap:anywhere}
 @media(max-width:265px){.entry-memo-save{grid-template-columns:minmax(0,1fr)}.entry-memo-save button{width:auto;justify-self:end}}
 input[data-clock]{font-size:16px;min-width:0}
+.entry-heading{display:flex;align-items:baseline;justify-content:space-between;gap:6px;white-space:nowrap}
+.entry-heading h2{margin:0;font-size:clamp(1rem,5vw,1.3rem)}
+#entry-selected-time{font-size:clamp(.78rem,3.5vw,.95rem);font-variant-numeric:tabular-nums;color:#405a77}
+#entry-voice-controls button{min-height:46px}
+#voice-preview{white-space:pre-wrap}
+#family-finance-section .fields>div{min-width:0}
+#family-finance-section input,#family-finance-section select{min-width:0}
 </style>
 </head>
 <body>
@@ -409,7 +415,6 @@ input[data-clock]{font-size:16px;min-width:0}
 <button id="app-voice" type="button" aria-label="음성으로 기록하기">🎙 음성</button>
 <button id="app-menu-toggle" type="button" aria-controls="app-menus" aria-expanded="false">전체 메뉴</button>
 <button id="app-write" type="button" aria-label="문자 입력">✏️ 입력</button>
-<button id="app-photo" type="button" aria-label="사진 기록">📷 사진</button>
 </div>
 </div>
 <div id="app-content">
@@ -534,7 +539,7 @@ input[data-clock]{font-size:16px;min-width:0}
 <div class="inline-actions"><button id="entry-save-more" type="button">계속 입력</button><button id="entry-save-view" type="button">기록 보기</button></div>
 </section>
 <section id="editor-section">
-<h2 id="editor-title">새 기록</h2>
+<header class="entry-heading"><h2 id="editor-title">새 기록</h2><time id="entry-selected-time"></time></header>
 <form id="editor" novalidate>
 <div class="entry-date-time">
 <div><label for="date">날짜</label><input id="date" type="date"></div>
@@ -569,11 +574,11 @@ input[data-clock]{font-size:16px;min-width:0}
 <output id="food-photo-total" class="value-debit"></output>
 </details>
 </div>
-<div id="entry-voice-controls" hidden>
-<button id="voice" type="button" hidden>음성 입력 종료</button>
-<p id="voice-status" role="status">말한 뒤 “끝”이라고 하면 자동으로 저장됩니다.</p>
+<section id="entry-voice-controls">
+<button id="voice" type="button">🎙 마이크 시작</button>
+<p id="voice-status" role="status">말을 마치고 3초간 멈추면 자동으로 저장됩니다.</p>
 <p id="voice-preview" hidden>인식된 내용: <span id="voice-draft"></span></p>
-</div>
+</section>
 <button id="cancel-edit" type="button" hidden>수정 취소</button>
 <details id="entry-extra"><summary>세부 항목</summary>
 <div id="record-half-hour"></div>
@@ -1109,6 +1114,7 @@ input[data-clock]{font-size:16px;min-width:0}
 <details><summary>숨긴 기록 관리</summary><div id="app-hidden-records"></div></details>
 <details><summary>실제 데이터 초기 등록</summary><label for="setup-import-text">초기 등록 JSON</label><textarea id="setup-import-text" rows="6" spellcheck="false"></textarea><button type="button" id="setup-import">실제 데이터 등록</button><p>현재 브라우저에 추가하고 같은 기록은 건너뜁니다.</p></details>
 <button id="backup" type="button">JSON 백업 다운로드</button>
+<button id="pre-update-backup" type="button" hidden>업데이트 전 데이터·설정 백업 다운로드</button>
 <p id="backup-status" role="status"></p>
 <label for="backup-file">복원할 JSON 파일</label>
 <input id="backup-file" type="file" accept=".json,application/json">
@@ -1149,7 +1155,60 @@ input[data-clock]{font-size:16px;min-width:0}
 <p>기록을 바탕으로 계산한 추정치입니다.</p>
 <form method="dialog"><button type="submit">닫기</button></form>
 </dialog>
+<section id="family-finance-section">
+<form id="family-finance-form">
+<div class="fields">
+<div><label for="family-finance-kind">구분</label><select id="family-finance-kind"><option value="child">자녀 지원금</option><option value="parent">부모님 용돈</option></select></div>
+<div><label for="family-finance-date">날짜</label><input id="family-finance-date" type="date" required></div>
+<div id="family-finance-name-field"><label for="family-finance-name">자녀 이름</label><input id="family-finance-name" maxlength="80" required></div>
+<div><label for="family-finance-amount">금액 (원)</label><input id="family-finance-amount" type="number" inputmode="numeric" min="1" max="1000000000000" step="1" required></div>
+</div>
+<label for="family-finance-purpose">용도 (선택)</label><input id="family-finance-purpose" maxlength="180">
+<div class="inline-actions"><button id="family-finance-save" type="submit">저장</button><button id="family-finance-cancel" type="button" hidden>수정 취소</button></div>
+</form>
+<p id="family-finance-status" role="status"></p>
+<h3>자녀별 지원금 합계</h3><div id="family-finance-support"></div>
+<h3>부모님 용돈 합계</h3>
+<div class="fields"><div><label for="family-finance-month">조회 월</label><input id="family-finance-month" type="month"></div>
+<div><label for="family-finance-year">조회 연도</label><input id="family-finance-year" type="number" inputmode="numeric" min="1" max="9999"></div></div>
+<p id="family-finance-allowance"></p>
+<h3>가족 재정 기록</h3><div id="family-finance-list"></div>
+</section>
 <script>
+const preUpdateBackup = capturePreUpdateBackup();
+
+function capturePreUpdateBackup() {
+  let snapshot;
+  try {
+    snapshot = Object.fromEntries(Object.keys(localStorage).filter(key => key.startsWith('daily-record-'))
+      .map(key => [key, localStorage.getItem(key)]));
+  } catch {
+    return Promise.resolve(null);
+  }
+  const data = Object.keys(snapshot).length ? {savedAt: new Date().toISOString(), storage: snapshot} : null;
+  if (!window.indexedDB) return Promise.resolve(data);
+  return new Promise(resolve => {
+    const request = indexedDB.open('daily-record-upgrade-backups', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('snapshots');
+    request.onerror = request.onblocked = () => resolve(data);
+    request.onsuccess = () => {
+      const db = request.result;
+      const transaction = db.transaction('snapshots', 'readwrite');
+      const snapshots = transaction.objectStore('snapshots');
+      const stored = snapshots.get('voice-family-update');
+      let original;
+      stored.onsuccess = () => {
+        original = stored.result;
+        if (original === undefined) snapshots.put(data, 'voice-family-update');
+      };
+      transaction.oncomplete = transaction.onabort = () => {
+        db.close();
+        resolve(original === undefined ? data : original);
+      };
+    };
+  });
+}
+
 const key = 'daily-record-v1';
 const byId = id => document.getElementById(id);
 const form = byId('editor');
@@ -1600,6 +1659,7 @@ function setEditor(record) {
   resetFoodPhoto(record);
   date.value = record?.date ?? todayDate();
   recordTimeField.value = record?.time ?? '';
+  suggestedEntryTime = '';
   const names = [...new Set([...categories, ...(record ? [record.category] : [])])];
   setCategories(category, names, record?.category ?? '일상');
   categoryOverride = Boolean(record);
@@ -1610,7 +1670,6 @@ function setEditor(record) {
   trackingFields(record);
   byId('entry-extra').open = Boolean(fitness?.type);
   byId('entry-category-options').open = false;
-  byId('entry-voice-controls').hidden = true;
   updateQuickSelection();
   byId('reference-record-field').hidden = !record?.referenceOnly;
   byId('reference-record').checked = Boolean(record?.referenceOnly);
@@ -1618,6 +1677,7 @@ function setEditor(record) {
   editorBaseline = editorSnapshot();
   updateAnalysis();
   byId('editor-title').textContent = record ? '기록 수정' : '새 기록';
+  renderEntryTimestamp();
   save.textContent = record ? '수정 저장' : '기록 저장';
   byId('cancel-edit').hidden = !record;
 }
@@ -1882,13 +1942,15 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
   if (categoryWasChosen) draft.categoryManual = true;
   const spokenDay = kstStamp(startedAt).day;
   const parsedInputTime = memoClock(fromVoice ? rawSpeech : draft.memo);
+  const defaultTime = suggestedEntryTime && recordTimeField.value === suggestedEntryTime;
+  const selectedTime = defaultTime && parsedInputTime ? '' : recordTimeField.value;
   if (recordTimeField.validity.patternMismatch && normalizedClock(recordTimeField.value) === '') {
     report('시간을 24시간제로 입력해 주세요. 예: 1830 또는 18:30', true);
     recordTimeField.focus();
     return;
   }
-  if (recordTimeField.value) {
-    draft.time = formatClockInput(recordTimeField.value);
+  if (selectedTime) {
+    draft.time = formatClockInput(selectedTime);
     if (!fromVoice && !previousId) draft.timeManual = true;
   }
   if ((fromVoice || !previousId && !draft.time) && parsedInputTime) draft.time = parsedInputTime;
@@ -1967,9 +2029,9 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
       const canSplit = !previousId && !categoryOverride && !draft.fitness && !draft.insurance && !draft.tobacco && !draft.referenceOnly && !draft.sharedMeal && !draft.foodItems;
       let drafts = [draft];
       if (canSplit && fromVoice && rawSpeech && !priorMemo.trim()) {
-        drafts = prepareSpeechRecords(draft, rawSpeech, spokenDay, recordTimeField.value);
+        drafts = prepareSpeechRecords(draft, rawSpeech, spokenDay, selectedTime);
       } else if (canSplit && !fromVoice) {
-        const candidates = prepareSpeechRecords(draft, editorText, todayDate(), recordTimeField.value);
+        const candidates = prepareSpeechRecords(draft, editorText, todayDate(), selectedTime);
         if (candidates.length > 1) drafts = candidates.map(({voiceOriginal, ...item}) => item);
       }
       if (!previousId) drafts = drafts.flatMap(item => {
@@ -2017,7 +2079,9 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
         categoryOverride = false;
         categoryWasChosen = false;
         updateAnalysis();
-        report('같은 날짜에 동일한 내용의 기록이 이미 있습니다.');
+        const duplicateNotice = '같은 날짜에 동일한 내용의 기록이 이미 있습니다.';
+        if (fromVoice && activeAppScreen === 'voice') voiceStatus.textContent = duplicateNotice;
+        else report(duplicateNotice);
         return;
       }
       if (previousId) {
@@ -2098,6 +2162,12 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
       render(records);
       report(previousId ? '수정한 기록을 저장했습니다.' : pending.map(recordSaveMessage).join(' '));
       if (activeAppScreen === 'entry') showEntrySaveResult(previousId ? [draft] : pending, duplicateWarning);
+      if (fromVoice && activeAppScreen === 'voice') {
+        const savedCategories = [...new Set(pending.map(item => categoryLabel(item.category)))];
+        report();
+        voiceStatus.textContent = '저장 완료 · ' + savedCategories.join(', ') +
+          (duplicateWarning ? ' · 중복 가능성을 기록 목록에서 확인해 주세요.' : '');
+      }
     });
   } catch (error) {
     report(error.message, true);
@@ -2115,8 +2185,29 @@ byId('cancel-edit').onclick = () => {
     return;
   }
   setEditor();
+  if (activeAppScreen === 'entry') setEntryTimeDefault();
   report('수정을 취소했습니다.');
 };
+
+function downloadDiaryJson(data, filename) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+preUpdateBackup.then(snapshot => {
+  if (!snapshot) return;
+  const button = byId('pre-update-backup');
+  button.hidden = false;
+  button.onclick = () => {
+    const records = JSON.parse(snapshot.storage['daily-record-v1'] ?? '[]');
+    downloadDiaryJson({version: 1, records, preUpdateSnapshot: snapshot}, 'daily-record-before-update.json');
+  };
+});
 
 const backupButton = byId('backup');
 const backupProgress = createTaskProgress(byId('backup-status'));
@@ -2129,13 +2220,8 @@ backupButton.onclick = async () => {
     const records = await withRecords(current => current);
     backupProgress.update('백업 파일을 만드는 중');
     await paintTaskProgress();
-    const blob = new Blob([JSON.stringify({version: 1, records}, null, 2)], {type: 'application/json'});
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'daily-record-backup.json';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const familyFinance = await withFamilyFinance(current => current);
+    downloadDiaryJson({version: 1, records, familyFinance}, 'daily-record-backup.json');
     backupProgress.finish('완료 · 백업 파일 다운로드를 요청했습니다.');
     report('백업 다운로드를 시작했습니다. 백업 파일에는 메모 원문이 포함됩니다.');
   } catch (error) {
@@ -2207,14 +2293,22 @@ restore.onclick = async () => {
       new Set(records.map(record => record.id)).size !== records.length) {
       throw new Error('지원하지 않거나 손상된 백업 파일입니다.');
     }
+    const familyFinance = backup.familyFinance ?? [];
+    if (!validFamilyFinanceList(familyFinance)) throw new Error('가족 재정 백업 형식이 올바르지 않습니다.');
     restoreProgress.update('기록을 복원하는 중');
     await paintTaskProgress();
+    const addedFamily = familyFinance.length ? await withFamilyFinance(current => {
+      const merged = mergeFamilyFinance(current, familyFinance);
+      if (merged.length > current.length) localStorage.setItem(familyFinanceKey, JSON.stringify(merged));
+      return merged.length - current.length;
+    }) : 0;
     await withRecords(current => {
       const additions = mergeBackup(current, records);
       const merged = [...additions, ...current];
       if (additions.length) writeRecords(merged);
       render(merged);
-      const message = additions.length ? additions.length + '개의 기록을 복원했습니다.' : '추가할 새 기록이 없습니다.';
+      const count = additions.length + addedFamily;
+      const message = count ? '기록 ' + additions.length + '건 · 가족 재정 ' + addedFamily + '건을 복원했습니다.' : '추가할 새 기록이 없습니다.';
       restoreProgress.finish('완료 · ' + message);
       report(message);
     });
@@ -2237,10 +2331,7 @@ function finishVoice(message) {
   clearTimeout(timer);
   clearTimeout(idleTimer);
   voiceInput = null;
-  if (button === voice) {
-    showVoiceDraft();
-    button.hidden = true;
-  }
+
   button.disabled = false;
   button.textContent = startLabel;
   status.textContent = message;
@@ -2287,7 +2378,9 @@ function workoutCommand(text) {
       localStorage.setItem(workoutTimerKey, JSON.stringify(timers));
       memo.value = '';
       updateAnalysis();
-      report(type + ' 시작 · ' + kstStamp(now).time);
+      const message = type + ' 시작 · ' + kstStamp(now).time;
+      if (activeAppScreen === 'voice') voiceStatus.textContent = message;
+      else report(message);
       return;
     }
     const timer = timers[type];
@@ -2307,6 +2400,10 @@ function workoutCommand(text) {
     render(readRecords());
     report(recordSaveMessage(record));
     if (activeAppScreen === 'entry') showEntrySaveResult([record]);
+    if (activeAppScreen === 'voice') {
+      report();
+      voiceStatus.textContent = '저장 완료 · 운동';
+    }
   }).catch(error => report(error.message, true));
   return true;
 }
@@ -2349,7 +2446,7 @@ function startRecognition(input) {
       clearTimeout(input.timer);
       input.session = null;
       const endedByCommand = preservePendingSpeech(input);
-      if (button === voice) showVoiceDraft();
+      if (button === voice) { input.speaking = false; armVoiceSilence(input); }
       if (input.stopping || endedByCommand) {
         completeVoiceInput(input);
       } else if (!blocked) {
@@ -2361,6 +2458,19 @@ function startRecognition(input) {
     session.onstart = () => {
       if (isCurrent() && !input.stopping) status.textContent = '음성 입력 중…';
     };
+    if (button === voice) {
+      session.onspeechstart = () => {
+        if (!isCurrent() || input.stopping) return;
+        input.speaking = true;
+        clearTimeout(input.idleTimer);
+        input.idleTimer = null;
+      };
+      session.onspeechend = () => {
+        if (!isCurrent() || input.stopping) return;
+        input.speaking = false;
+        armVoiceSilence(input);
+      };
+    }
     session.onresult = event => {
       if (!isCurrent()) return;
       // Each event includes the session's earlier results; commit each final slot once.
@@ -2388,17 +2498,23 @@ function startRecognition(input) {
       input.pendingText = pending.join(' ');
       if (button === voice) {
         showVoiceDraft([input.rawSpeech, input.pendingText].filter(Boolean).join(' '));
-        if (input.hasTranscript || input.pendingText) {
-          clearTimeout(input.idleTimer);
-          input.idleTimer = setTimeout(() => {
-            if (voiceInput === input && !input.stopping) toggleVoice(button, input.field, input.status);
-          }, 5000);
-        }
+        clearTimeout(input.idleTimer);
+        input.idleTimer = null;
+        armVoiceSilence(input);
       }
     };
     session.onerror = event => {
       if (!isCurrent() || input.stopping) return;
-      if (button === voice) showVoiceDraft();
+      if (button === voice && event.error === 'no-speech' && !input.hasTranscript && !input.pendingText) {
+        failMainVoice(input, '인식된 음성이 없습니다. 마이크를 눌러 다시 시도해 주세요.');
+        return;
+      }
+      if (button === voice && event.error !== 'no-speech' && event.error !== 'aborted') {
+        const reason = event.error === 'not-allowed' || event.error === 'service-not-allowed'
+          ? '마이크 권한을 확인한 뒤 다시 시도해 주세요.' : '음성 인식 오류 · 마이크를 눌러 다시 시도해 주세요.';
+        failMainVoice(input, reason);
+        return;
+      }
       if (event.error === 'network') {
         retryDelay = 2000;
       } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
@@ -2428,10 +2544,30 @@ function startRecognition(input) {
     input.session = null;
     if (error.name === 'InvalidStateError') {
       restartRecognition(input, 500);
+    } else if (button === voice) {
+      failMainVoice(input, '음성 인식을 시작할 수 없습니다. 마이크 설정을 확인하고 다시 시도해 주세요.');
     } else {
       status.textContent = '음성 인식을 시작할 수 없습니다. 종료 버튼을 누른 뒤 마이크 설정을 확인해 주세요.';
     }
   }
+}
+
+function armVoiceSilence(input) {
+  if (input.stopping || input.speaking || !input.hasTranscript && !input.pendingText || input.idleTimer) return;
+  input.idleTimer = setTimeout(() => {
+    input.idleTimer = null;
+    if (voiceInput === input && !input.stopping && !input.speaking) toggleVoice(voice, memo, voiceStatus);
+  }, 3000);
+}
+
+function failMainVoice(input, message) {
+  if (voiceInput !== input) return;
+  const session = input.session;
+  const transcript = [input.rawSpeech, input.pendingText].filter(Boolean).join(' ');
+  if (transcript) showVoiceDraft(transcript);
+  memo.value = input.initialMemo;
+  finishVoice(message);
+  try { session?.abort(); } catch { /* Recognition has already ended. */ }
 }
 
 function toggleVoice(button, field, status) {
@@ -2462,7 +2598,7 @@ function toggleVoice(button, field, status) {
       } catch {
         // The browser may have already ended the session.
       }
-    }, 3000);
+    }, button === voice ? 800 : 3000);
     try {
       session.stop();
     } catch {
@@ -2484,15 +2620,24 @@ function toggleVoice(button, field, status) {
     rawSpeech: '', initialMemo: field.value, startedAt: new Date(),
     session: null, timer: null, idleTimer: null, stopping: false, hasTranscript: false, pendingText: ''
   };
-  if (button === voice) button.hidden = false;
-  button.textContent = button === voice ? '음성 입력 종료' : button === golfVoice ? '골프 음성 입력 종료' :
+  if (button === voice) button.disabled = true;
+  button.textContent = button === voice ? '듣는 중…' : button === golfVoice ? '골프 음성 입력 종료' :
     button === hulaVoice ? '훌라 음성 입력 종료' : button === cardVoice ? '카드 음성 입력 종료' :
     button === vehicleVoice ? '차량 음성 입력 종료' : button === farmVoice ? '시골 음성 입력 종료' : '요청 음성 입력 종료';
   status.textContent = '음성 입력 시작 중…';
   startRecognition(voiceInput);
 }
 
-voice.onclick = () => toggleVoice(voice, memo, voiceStatus);
+voice.onclick = () => {
+  if (voiceInput || editorSaving) return;
+  if (editingId || hasEntryDraft()) {
+    voiceStatus.textContent = '입력 화면에 작성 중인 기록을 먼저 저장하거나 취소해 주세요.';
+    return;
+  }
+  setEditor();
+  showVoiceDraft();
+  toggleVoice(voice, memo, voiceStatus);
+};
 
 const improvementKey = 'daily-record-improvement-draft-v1';
 const improvementHistoryKey = 'daily-record-improvement-history-v1';
@@ -5967,16 +6112,16 @@ const appMenus = {
   calendar: ['📅', '월간 일정'], finance: ['💰', '수입·지출'], fitness: ['🏃', '운동·체중'],
   health: ['🩺', '병원·보험'], golf: ['⛳', '스크린골프'], hula: ['🃏', '전투 훌라'],
   meals: ['🍚', '식단·음식'], gatherings: ['👥', '모임·가족'],
-  cards: ['💳', '카드 관리'], vehicle: ['🚗', '차량·픽업'], farm: ['🌱', '시골·농사'],
+  cards: ['💳', '카드 관리'], familyFinance: ['💳', '가족 재정관리'], vehicle: ['🚗', '차량·픽업'], farm: ['🌱', '시골·농사'],
   stats: ['📊', '종합 통계'], search: ['🔍', '기록 검색'], settings: ['⚙️', '환경 설정'],
-  entry: ['✏️', '기록하기'],
+  entry: ['✏️', '기록하기'], voice: ['🎙', '음성 기록'],
 };
 const oldAnchors = {'calendar-heading': 'calendar', 'weight-heading': 'stats', 'golf-heading': 'golf',
   'hula-heading': 'hula', 'cards-heading': 'cards', 'vehicle-heading': 'vehicle', 'farm-heading': 'farm',
   'unified-heading': 'stats'};
 const layoutListScreens = ['finance', 'fitness', 'meals', 'health', 'golf', 'hula', 'vehicle', 'farm', 'gatherings'];
 let activeAppScreen = 'home';
-let entryPhotoMode = false;
+let suggestedEntryTime = '';
 let layoutReady = false;
 let lastHomeDate = '';
 
@@ -5986,8 +6131,10 @@ function screenFromLocation() {
 }
 
 function displayAppScreen(name, focus = true) {
+  if (name !== 'voice' && voiceInput?.button === voice) {
+    failMainVoice(voiceInput, '음성 입력을 중단했습니다. 마이크를 눌러 다시 시작할 수 있습니다.');
+  }
   activeAppScreen = name;
-  if (name !== 'entry') entryPhotoMode = false;
   byId('app-menus').hidden = true;
   byId('app-menu-toggle').setAttribute('aria-expanded', 'false');
   for (const button of document.querySelectorAll('#home-tabs button, #app-menus button, #app-top button')) {
@@ -6002,6 +6149,8 @@ function displayAppScreen(name, focus = true) {
   for (const [key, screen] of Object.entries(appScreens)) screen.hidden = name !== key;
   updateQuickSelection();
   if (name === 'home') renderHomeToday();
+  if (name === 'entry' && !editingId && !hasEntryDraft() && byId('entry-save-result').hidden) setEntryTimeDefault();
+  if (name === 'familyFinance') renderFamilyFinance();
   if (name === 'stats') {
     if (byId('unified-stats').open) renderUnifiedStats();
     if (!byId('weight-chart').hidden) drawWeightChart();
@@ -6014,9 +6163,9 @@ function displayAppScreen(name, focus = true) {
 }
 
 function updateQuickSelection() {
-  const selected = !byId('app-menus').hidden ? 'app-menu-toggle' : activeAppScreen === 'entry' ?
-    (entryPhotoMode ? 'app-photo' : byId('entry-voice-controls').hidden ? 'app-write' : 'app-voice') : '';
-  for (const id of ['app-menu-toggle', 'app-write', 'app-voice', 'app-photo']) {
+  const selected = !byId('app-menus').hidden ? 'app-menu-toggle' :
+    activeAppScreen === 'entry' ? 'app-write' : activeAppScreen === 'voice' ? 'app-voice' : '';
+  for (const id of ['app-menu-toggle', 'app-write', 'app-voice']) {
     if (selected === id) byId(id).setAttribute('aria-current', 'page');
     else byId(id).removeAttribute('aria-current');
   }
@@ -6148,15 +6297,41 @@ function refreshHomeDate() {
   } else if (breakfastBackfillRange()) refresh();
 }
 
+function hasEntryDraft() {
+  return [memo, exerciseType, exerciseMinutes, bodyWeight, byId('food-photo-items'),
+    ...['insurance-claim', 'insurance-received', 'tobacco-quantity', 'tobacco-cost'].map(byId)]
+    .some(field => field.value.trim()) || Boolean(foodPhotoFile);
+}
+
+function renderEntryTimestamp() {
+  const output = byId('entry-selected-time');
+  const day = date.value;
+  const time = normalizedClock(formatClockInput(recordTimeField.value));
+  const weekday = validScheduleDate(day)
+    ? new Intl.DateTimeFormat('ko-KR', {weekday: 'short', timeZone: 'Asia/Seoul'}).format(new Date(day + 'T12:00:00Z'))
+    : '';
+  output.textContent = [weekday ? day.slice(5).replace('-', '.') + '(' + weekday + ')' : '', time].filter(Boolean).join(' ');
+  if (weekday) output.dateTime = time ? day + 'T' + time : day;
+  else output.removeAttribute('datetime');
+}
+
+function setEntryTimeDefault(now = new Date()) {
+  const interval = 30 * 60000;
+  // Round Korean clock minutes, leaving exact hour and half-hour minutes alone.
+  const minute = Math.floor(now.getTime() / 60000) * 60000;
+  const stamp = kstStamp(new Date(Math.ceil(minute / interval) * interval));
+  date.value = stamp.day;
+  recordTimeField.value = suggestedEntryTime = stamp.time;
+  renderEntryTimestamp();
+}
+
 function startLayoutEntry(kind, focusText = true) {
   openAppScreen('entry');
   clearEntrySaveResult();
-  if (focusText && voiceInput?.button !== voice) byId('entry-voice-controls').hidden = true;
-  const hasDraft = [memo, exerciseType, exerciseMinutes, bodyWeight, byId('food-photo-items'),
-    ...['insurance-claim', 'insurance-received', 'tobacco-quantity', 'tobacco-cost'].map(byId)]
-    .some(field => field.value.trim());
+  const hasDraft = hasEntryDraft();
   if (!editingId && !hasDraft && voiceInput?.button !== voice) {
     setEditor();
+    setEntryTimeDefault();
   }
   if (!editingId && !hasDraft && kind && voiceInput?.button !== voice) {
     if (kind === '운동') {
@@ -7032,7 +7207,7 @@ function initializeLayout() {
     screen.id = 'app-screen-' + key;
     appScreens[key] = screen;
     root.append(screen);
-    if (key === 'entry') continue;
+    if (['entry', 'voice', 'vehicle'].includes(key)) continue;
     const button = scheduleButton('', () => openAppScreen(key));
     const symbol = document.createElement('span');
     const label = document.createElement('span');
@@ -7048,6 +7223,11 @@ function initializeLayout() {
     nav.append(button);
   }
   appScreens.calendar.append(byId('calendar-section'));
+  appScreens.voice.append(byId('entry-voice-controls'));
+  appScreens.familyFinance.append(byId('family-finance-section'));
+  date.addEventListener('input', renderEntryTimestamp);
+  recordTimeField.addEventListener('input', () => { suggestedEntryTime = ''; renderEntryTimestamp(); });
+  recordTimeField.addEventListener('change', () => { suggestedEntryTime = ''; renderEntryTimestamp(); });
   const receiptPanel = managementTools('영수증 촬영·입력', byId('receipt-section'));
   receiptPanel.id = 'entry-receipt-tools';
   appScreens.entry.append(byId('entry-save-result'), receiptPanel, byId('editor-section'));
@@ -7138,21 +7318,8 @@ function initializeLayout() {
     event.currentTarget.querySelector('summary').textContent = event.currentTarget.open ? '일주일 일정 접기' : '일주일 일정 보기';
   };
   byId('app-back-home').onclick = () => openAppScreen('home');
-  byId('app-photo').onclick = () => {
-    startLayoutEntry(undefined, false);
-    if (activeAppScreen === 'entry') {
-      byId('app-menus').hidden = true;
-      byId('app-menu-toggle').setAttribute('aria-expanded', 'false');
-      byId('app-content').scrollTop = 0;
-      entryPhotoMode = true;
-      updateQuickSelection();
-      byId('entry-receipt-tools').querySelector('summary').focus({preventScroll: true});
-    }
-  };
   byId('app-write').onclick = () => {
-    entryPhotoMode = false;
     startLayoutEntry(undefined, false);
-    if (voiceInput?.button !== voice) byId('entry-voice-controls').hidden = true;
     byId('app-menus').hidden = true;
     byId('app-menu-toggle').setAttribute('aria-expanded', 'false');
     updateQuickSelection();
@@ -7198,22 +7365,8 @@ function initializeLayout() {
     showRecords(dx > 0);
   }, {passive: false});
   byId('app-voice').onclick = () => {
-    entryPhotoMode = false;
-    if (foodPhotoBusy || byId('food-photo-items').value.trim() || foodPhotoHash) {
-      report('음식 사진 기록을 먼저 저장하거나 사진 선택을 취소해 주세요.', true);
-      return;
-    }
-    startLayoutEntry(undefined, false);
-    if (editingId) {
-      report('수정 중인 기록을 저장하거나 취소한 뒤 새 음성 기록을 시작하세요.');
-      return;
-    }
-    if (document.activeElement === memo) memo.blur();
-    byId('entry-voice-controls').hidden = false;
-    menu.hidden = true;
-    menuToggle.setAttribute('aria-expanded', 'false');
-    updateQuickSelection();
-    voice.click();
+    openAppScreen('voice');
+    if (activeAppScreen === 'voice' && !voice.disabled) voice.click();
   };
   window.addEventListener('beforeunload', event => {
     if (!hasUnsavedFoodDraft()) return;
@@ -9226,6 +9379,153 @@ window.addEventListener('storage', event => {
   if (event.key === scheduleKey || event.key === null) refreshSchedule();
 });
 setVehicleEditor();
+const familyFinanceKey = 'daily-record-family-finance-v1';
+
+function validFamilyFinance(entry) {
+  return entry && typeof entry.id === 'string' && entry.id.trim() &&
+    ['child', 'parent'].includes(entry.kind) && validScheduleDate(entry.date) &&
+    typeof entry.name === 'string' && entry.name.length <= 80 &&
+    (entry.kind === 'child' ? Boolean(entry.name.trim()) : entry.name === '') &&
+    typeof entry.purpose === 'string' && entry.purpose.length <= 180 &&
+    Number.isSafeInteger(entry.amount) && entry.amount > 0 && entry.amount <= 1000000000000;
+}
+
+function readFamilyFinance() {
+  const rows = JSON.parse(localStorage.getItem(familyFinanceKey) ?? '[]');
+  if (!validFamilyFinanceList(rows)) throw new Error('가족 재정 기록을 읽을 수 없습니다.');
+  return rows;
+}
+
+function validFamilyFinanceList(rows) {
+  return Array.isArray(rows) && rows.every(validFamilyFinance) &&
+    new Set(rows.map(row => row.id)).size === rows.length;
+}
+
+function withFamilyFinance(operation) {
+  const run = () => operation(readFamilyFinance());
+  return navigator.locks ? navigator.locks.request(familyFinanceKey, run) : Promise.resolve().then(run);
+}
+
+function mergeFamilyFinance(current, incoming) {
+  const rows = [...current];
+  for (const row of incoming) {
+    const existing = rows.find(item => item.id === row.id);
+    if (!existing) {
+      rows.push(row);
+      continue;
+    }
+    if (rows.some(item => (item.id === row.id || item.restoredFromId === row.id) &&
+        ['kind', 'date', 'name', 'purpose', 'amount'].every(key => item[key] === row[key]))) continue;
+    rows.push({...row, id: newId(), restoredFromId: row.id});
+  }
+  return rows;
+}
+
+const familyForm = byId('family-finance-form');
+const familyKind = byId('family-finance-kind');
+const familyDate = byId('family-finance-date');
+const familyName = byId('family-finance-name');
+const familyAmount = byId('family-finance-amount');
+const familyPurpose = byId('family-finance-purpose');
+const familyStatus = byId('family-finance-status');
+const familyMonth = byId('family-finance-month');
+const familyYear = byId('family-finance-year');
+let familyEditingId = null;
+
+function showFamilyName() {
+  const child = familyKind.value === 'child';
+  byId('family-finance-name-field').hidden = !child;
+  familyName.disabled = !child;
+}
+
+function setFamilyFinanceEditor(entry) {
+  familyEditingId = entry?.id ?? null;
+  familyForm.reset();
+  familyKind.value = entry?.kind ?? 'child';
+  familyDate.value = entry?.date ?? todayDate();
+  familyName.value = entry?.name ?? '';
+  familyAmount.value = entry?.amount ?? '';
+  familyPurpose.value = entry?.purpose ?? '';
+  byId('family-finance-cancel').hidden = !entry;
+  showFamilyName();
+}
+
+function renderFamilyFinance() {
+  try {
+    const rows = readFamilyFinance();
+    const children = new Map();
+    const month = familyMonth.value;
+    const year = familyYear.value;
+    let monthly = 0;
+    let yearly = 0;
+    for (const row of rows) {
+      if (row.kind === 'child') children.set(row.name, (children.get(row.name) ?? 0) + row.amount);
+      else {
+        if (row.date.slice(0, 7) === month) monthly += row.amount;
+        if (row.date.slice(0, 4) === year) yearly += row.amount;
+      }
+    }
+    const support = byId('family-finance-support');
+    support.replaceChildren();
+    cardLines(support, children.size ? [...children].map(([name, amount]) => name + ' · ' + moneyText(amount)) : ['지원금 기록이 없습니다.']);
+    byId('family-finance-allowance').textContent = (month || '월 미선택') + ' · ' + moneyText(monthly) +
+      ' / ' + (year ? year + '년' : '연도 미선택') + ' · ' + moneyText(yearly);
+    const list = byId('family-finance-list');
+    list.replaceChildren();
+    if (!rows.length) list.textContent = '저장된 가족 재정 기록이 없습니다.';
+    for (const row of rows.sort((a, b) => b.date.localeCompare(a.date))) {
+      const item = document.createElement('article');
+      cardLines(item, [row.date + ' · ' + (row.kind === 'child' ? '자녀 지원금 · ' + row.name : '부모님 용돈'),
+        [row.purpose, moneyText(row.amount)].filter(Boolean).join(' · ')]);
+      item.append(inlineActions(scheduleButton('수정', () => {setFamilyFinanceEditor(row); familyDate.focus();}),
+        scheduleButton('삭제', async () => {
+          if (!confirm('이 가족 재정 기록을 삭제할까요?')) return;
+          try {
+            await withFamilyFinance(current => {
+              localStorage.setItem(familyFinanceKey, JSON.stringify(current.filter(item => item.id !== row.id)));
+            });
+            if (familyEditingId === row.id) setFamilyFinanceEditor();
+            renderFamilyFinance();
+            familyStatus.textContent = '삭제했습니다.';
+          } catch (error) { familyStatus.textContent = error.message; }
+        })));
+      list.append(item);
+    }
+  } catch (error) { familyStatus.textContent = error.message; }
+}
+
+familyKind.onchange = showFamilyName;
+familyMonth.oninput = familyYear.oninput = renderFamilyFinance;
+byId('family-finance-cancel').onclick = () => setFamilyFinanceEditor();
+familyMonth.value = todayDate().slice(0, 7);
+familyYear.value = todayDate().slice(0, 4);
+setFamilyFinanceEditor();
+familyForm.onsubmit = async event => {
+  event.preventDefault();
+  const save = byId('family-finance-save');
+  if (save.disabled) return;
+  const editing = familyEditingId;
+  const row = {id: editing ?? newId(), kind: familyKind.value, date: familyDate.value,
+    name: familyKind.value === 'child' ? familyName.value.trim() : '', purpose: familyPurpose.value.trim(),
+    amount: familyAmount.valueAsNumber};
+  if (!validFamilyFinance(row)) {
+    familyStatus.textContent = '날짜, 자녀 이름과 금액을 확인해 주세요.';
+    return;
+  }
+  save.disabled = true;
+  try {
+    await withFamilyFinance(rows => {
+      if (editing && !rows.some(item => item.id === editing)) throw new Error('이미 삭제된 기록입니다.');
+      const next = editing ? rows.map(item => item.id === editing ? {...item, ...row} : item) : [row, ...rows];
+      localStorage.setItem(familyFinanceKey, JSON.stringify(next));
+    });
+    setFamilyFinanceEditor();
+    renderFamilyFinance();
+    familyStatus.textContent = '저장했습니다.';
+  } catch (error) { familyStatus.textContent = error.message; }
+  finally { save.disabled = false; }
+};
+
 initializeLayout();
 withRecords(records => render(fillWeekdayBreakfasts(records))).then(showCalorieNotice).catch(error => {
   report(error.message, true);
