@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-02-swim-renewal">
+<meta name="app-revision" content="2026-12-02-home-weight">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -331,13 +331,15 @@ button[data-record-action=quiet]{background:#eef0f3;color:#354354}
 @media(max-width:355px){#app-top .app-quick button{font-size:.69rem}}
 #app-today-section{display:block;padding:6px 9px}
 #home-schedule-details>summary{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:44px;cursor:pointer;list-style:none}
-#home-schedule-summary{display:block;min-width:0}
+#home-schedule-summary{display:block;flex:1;min-width:0}
 #app-today-heading{display:block;font-weight:750;font-size:1rem}
 #home-schedule-details>summary::-webkit-details-marker{display:none}
 #home-schedule-details>summary::after{content:'▸';color:#405a77}
 #home-schedule-details[open]>summary::after{content:'▾'}
-#home-schedule-preview{display:grid;gap:3px;margin:0 0 5px;padding:0;list-style:none;font-size:.85rem;color:#234462}
+#home-schedule-preview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 9px;margin:0 0 5px;padding:0;list-style:none;font-size:.85rem;color:#234462}
 #home-schedule-preview>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#home-schedule-preview>.schedule-preview-meta,#home-schedule-preview>span:only-child{grid-column:1/-1}
+#app-today-list li{overflow-wrap:anywhere}
 #home-schedule-details[open] #home-schedule-preview{display:none}
 #app-today-list{margin:0 0 5px;border:0;padding:0;list-style:none}
 #app-today-section .home-chevron{width:auto;min-height:44px;padding:0 8px;font-size:.82rem}
@@ -369,7 +371,10 @@ button[data-record-action=quiet]{background:#eef0f3;color:#354354}
 #schedule-form-status{margin-block:4px;overflow-wrap:anywhere}
 #schedule-form-status:empty{display:none}
 #home-calories{padding:7px 9px}
-#home-calories h2{margin:0 0 5px;font-size:1rem}
+.home-calories-header{display:flex;align-items:baseline;justify-content:space-between;gap:3px 8px;flex-wrap:wrap;margin-bottom:5px}
+#home-calories h2{margin:0;font-size:1rem}
+#home-latest-weight{margin:0 0 0 auto;color:#415a73;font-size:.73rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+#home-latest-weight strong{color:#234462}
 #home-calories dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin:0;text-align:center}
 #home-calories dl>div+div{border-inline-start:1px solid var(--app-border)}
 #home-calories dt{font-size:.78rem}
@@ -422,7 +427,10 @@ input[data-clock]{font-size:16px;min-width:0}
 <details id="home-week"><summary>일주일 일정 보기</summary><div id="home-week-list"></div></details>
 </section>
 <section id="home-calories" aria-labelledby="home-calories-heading">
+<div class="home-calories-header">
 <h2 id="home-calories-heading">오늘 칼로리 현황</h2>
+<p id="home-latest-weight" hidden>최근 체중 <strong id="home-latest-weight-value"></strong> · <time id="home-latest-weight-date"></time></p>
+</div>
 <dl>
 <div><dt>섭취</dt><dd id="home-calories-intake" class="value-debit"></dd></div>
 <div><dt>운동 소모</dt><dd id="home-calories-energy" class="value-credit"></dd></div>
@@ -6069,6 +6077,7 @@ function renderHomeToday() {
   }
   if (events.length > important.length) {
     const more = document.createElement('span');
+    more.className = 'schedule-preview-meta';
     more.textContent = '외 ' + (events.length - important.length) + '건';
     preview.append(more);
   }
@@ -6692,6 +6701,19 @@ function renderHomeTotals() {
   let todayExpense = 0;
   let monthExpense = 0;
   const daily = energyForDay(today);
+  const latestWeight = unifiedRecords.reduce((latest, record) => {
+    if (record.referenceOnly || !validScheduleDate(record.date)) return latest;
+    const value = recordedWeight(record);
+    return value !== null && (!latest || recordOrder(record, latest.record) < 0) ? {record, value} : latest;
+  }, null);
+  byId('home-latest-weight').hidden = !latestWeight;
+  if (latestWeight) {
+    const measured = byId('home-latest-weight-date');
+    const monthDay = latestWeight.record.date.slice(5).split('-').map(Number);
+    measured.dateTime = latestWeight.record.date;
+    measured.textContent = monthDay.join('/');
+    byId('home-latest-weight-value').textContent = kg(latestWeight.value);
+  }
   const note = byId('home-breakfast-note');
   note.hidden = !daily.breakfast;
   note.textContent = daily.breakfast ? '오늘 섭취량에 기본 아침 ' + calorieNumber(daily.breakfastCalories) + '가 포함됩니다.' : '';
