@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-01-food-shorthand">
+<meta name="app-revision" content="2026-12-02-swim-renewal">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -8028,7 +8028,23 @@ function scheduleTitleKey(title = '') {
   return String(title).normalize('NFKC').replace(/[\s\p{P}]+/gu, '');
 }
 
+const decemberSwimStart = '2026-12-15';
+const decemberSwimEnd = '2026-12-16';
+const decemberSwimTitle = '남구 체육센터 수영 재등록';
+
+function isDecemberSwimRenewal(event) {
+  if (event.date > decemberSwimEnd || scheduleEnd(event) < decemberSwimStart) return false;
+  const title = scheduleTitleKey(event.title);
+  return event.kind === 'swim-renewal' || ['personal', 'swim-plan'].includes(event.kind) &&
+    /^(?:남구(?:국민)?체육센터(?:1관)?)?수영재등록(?:일정)?$/u.test(title);
+}
+
 function displayScheduleTitle(event) {
+  if (isDecemberSwimRenewal(event)) return decemberSwimTitle;
+  const key = scheduleTitleKey(event.title);
+  if ((event.kind === 'golf-plan' && !key) ||
+      (['golf-plan', 'personal'].includes(event.kind) &&
+        /^(?:스크린골프약속스크린골프|스크린골프스크린골프약속|스크린골프약속|스크린골프스크린골프)$/u.test(key))) return '스크린골프';
   return secondScheduleSeeds.find(([day, , , , aliases]) =>
     day === event.date && aliases.includes(scheduleTitleKey(event.title)))?.[1] ?? event.title;
 }
@@ -8197,6 +8213,18 @@ function readSchedule() {
     state.decemberRoster2026Applied = true;
     writeSchedule(state);
   }
+  if (!state.decemberSwimRenewal2026Applied) {
+    const existing = state.events.filter(isDecemberSwimRenewal);
+    const missing = [decemberSwimStart, decemberSwimEnd].filter(day =>
+      !existing.some(event => scheduleOnDate(event, day)));
+    if (missing.length) {
+      const date = missing[0];
+      state.events.push({...newSchedule('swim-renewal', date), title: decemberSwimTitle,
+        end: missing.at(-1), scheduleMonth: date.slice(0, 7)});
+    }
+    state.decemberSwimRenewal2026Applied = true;
+    writeSchedule(state);
+  }
   return state;
 }
 
@@ -8230,8 +8258,12 @@ function scheduleTimeOnDate(event, day) {
 }
 
 function scheduledOnDay(events, day, includeReminder = false) {
-  return events.filter(event => scheduleOnDate(event, day) || includeReminder && renewalOnDate(event, day, true))
+  const visible = events.filter(event => scheduleOnDate(event, day) || includeReminder && renewalOnDate(event, day, true))
     .sort((a, b) => scheduleTimeOnDate(a, day).localeCompare(scheduleTimeOnDate(b, day)));
+  if (!includeReminder) return visible;
+  const renewals = visible.filter(isDecemberSwimRenewal);
+  const shown = renewals.find(event => scheduleOnDate(event, day)) ?? renewals[0];
+  return visible.filter(event => !isDecemberSwimRenewal(event) || event === shown);
 }
 
 function availableScheduleEvents() {
@@ -8239,7 +8271,9 @@ function availableScheduleEvents() {
     .map(event => event.date + '|' + event.kind));
   const seen = new Set();
   return calendarEvents.filter(event => {
-    const key = JSON.stringify([event.date, scheduleEnd(event), event.kind, scheduleTitleKey(displayScheduleTitle(event)), event.time || '', event.pickup || '', event.people || '']);
+    const sourceTitle = ['golf-plan', 'personal'].includes(event.kind) && /스크린\s*골프/u.test(event.title ?? '')
+      ? event.title : displayScheduleTitle(event);
+    const key = JSON.stringify([event.date, scheduleEnd(event), event.kind, scheduleTitleKey(sourceTitle), event.time || '', event.pickup || '', event.people || '']);
     if (!scheduleKinds[event.kind] || !eventLabel(event)?.trim() || seen.has(key) || closures.has(event.date + '|' + scheduleKinds[event.kind]?.closure)) return false;
     seen.add(key);
     return true;
@@ -8249,7 +8283,7 @@ function availableScheduleEvents() {
 
 function eventDayLabel(event, day = event.date) {
   const kind = scheduleKinds[event.kind];
-  if (kind.renewal) return '남구국민체육센터 1관 · ' + kind.label;
+  if (kind.renewal) return isDecemberSwimRenewal(event) ? decemberSwimTitle : '남구국민체육센터 1관 · ' + kind.label;
   const label = eventLabel(event, false);
   const time = normalizedClock(event.time);
   return day === event.date && time ? time + ' · ' + label : label;
@@ -8261,9 +8295,13 @@ function eventLabel(event, includeTime = true) {
   if (kind.facility) return '남구국민체육센터 1관 · ' + kind.label;
   const title = scheduleTitleWithPeople(event);
   const time = includeTime ? normalizedClock(event.time) : '';
-  if (kind.renewal) return '남구국민체육센터 1관 · ' + kind.label + ' · ' +
+  if (kind.renewal) return (isDecemberSwimRenewal(event) ? decemberSwimTitle : '남구국민체육센터 1관 · ' + kind.label) + ' · ' +
     event.date.slice(5) + (event.end && event.end !== event.date ? ' ~ ' + event.end.slice(5) : '');
-  if (event.diarySource) return title + (time ? ' · ' + time : '');
+  const titleKey = scheduleTitleKey(displayScheduleTitle(event));
+  if (event.diarySource || titleKey === scheduleTitleKey(kind.label) ||
+      event.kind === 'golf-plan' && titleKey.startsWith('스크린골프')) {
+    return title + (time ? ' · ' + time : '');
+  }
   if (kind.appointment || kind.activity || time || event.people) return (kind.appointment || kind.activity ? kind.label + ' · ' : '') +
     title + (time ? ' · ' + time : '');
   return title;
@@ -8565,6 +8603,7 @@ function calendarActualActivities(items = [], visibleEvents = []) {
 
 function visibleCalendarEvent(event, day, today) {
   return day >= today || scheduleEnd(event) >= today || event.kind === 'golf-plan' || event.completedAt ||
+    isDecemberSwimRenewal(event) && day >= decemberSwimStart && day <= decemberSwimEnd ||
     event.reportedActivityDates?.includes(day);
 }
 
@@ -8755,7 +8794,7 @@ function editSchedule(event) {
     byId('calendar-management').open = true;
     byId('registration-form').closest('details').open = true;
     byId('registration-month').value = event.scheduleMonth || event.date.slice(0, 7);
-    loadRegistrationFields();
+    loadRegistrationFields(event);
     byId('registration-' + event.kind.split('-')[0] + '-start').focus();
     return;
   }
@@ -9186,10 +9225,14 @@ const registrationStatus = byId('registration-status');
 const registrationConfirm = byId('registration-confirm');
 const registrationProgress = createTaskProgress(registrationStatus);
 
-function loadRegistrationFields() {
+function loadRegistrationFields(preferred) {
   for (const sport of registrationSports) {
-    const event = calendarEvents.find(item => item.kind === sport + '-renewal' && item.scheduleMonth === registrationMonth.value);
-    byId('registration-' + sport + '-start').value = event?.date ?? '';
+    const kind = sport + '-renewal';
+    const event = preferred?.kind === kind ? preferred :
+      calendarEvents.find(item => item.kind === kind && item.scheduleMonth === registrationMonth.value);
+    const start = byId('registration-' + sport + '-start');
+    start.value = event?.date ?? '';
+    start.dataset.scheduleId = event?.id ?? '';
     byId('registration-' + sport + '-end').value = event?.end ?? '';
     byId('registration-' + sport + '-closed').value = '';
   }
@@ -9328,7 +9371,8 @@ registrationForm.onsubmit = async event => {
       registrationStatus.textContent = '각 종목의 시작일과 종료일을 확인해 주세요.';
       return;
     }
-    updates.push({kind: sport + '-renewal', date, end});
+    updates.push({kind: sport + '-renewal', date, end,
+      id: byId('registration-' + sport + '-start').dataset.scheduleId});
   }
   const closures = [];
   for (const sport of registrationSports) {
@@ -9357,8 +9401,11 @@ registrationForm.onsubmit = async event => {
         if (!existing) state.events.push(newSchedule(closure.kind, closure.date));
         else if (existing.kind !== closure.kind) conflicts.add(closure.date);
       }
-      for (const update of updates) {
-        const existing = state.events.find(item => item.kind === update.kind && item.scheduleMonth === month);
+      for (const {id, ...update} of updates) {
+        const sameKind = item => item.kind === update.kind && (item.scheduleMonth || item.date.slice(0, 7)) === month;
+        const existing = state.events.find(item => sameKind(item) && item.id === id) ??
+          state.events.find(item => sameKind(item) && item.date === update.date && scheduleEnd(item) === update.end) ??
+          state.events.find(item => sameKind(item));
         if (existing) Object.assign(existing, update);
         else state.events.push({...newSchedule(update.kind, update.date), ...update, scheduleMonth: month});
       }
