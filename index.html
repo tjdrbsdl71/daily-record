@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-02-voice-family">
+<meta name="app-revision" content="2026-12-03-quick-home-card">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -430,12 +430,14 @@ input[data-clock]{font-size:16px;min-width:0}
 <button class="home-chevron" type="button" data-app-route="calendar">월간 달력 ›</button>
 </details>
 <details id="home-week"><summary>일주일 일정 보기</summary><div id="home-week-list"></div></details>
+<div class="inline-actions"><button id="home-add-plan" type="button">＋ 일정 계획</button></div>
 </section>
 <section id="home-calories" aria-labelledby="home-calories-heading">
 <div class="home-calories-header">
 <h2 id="home-calories-heading">오늘 칼로리 현황</h2>
 <p id="home-latest-weight" hidden>최근 체중 <strong id="home-latest-weight-value"></strong> · <time id="home-latest-weight-date"></time></p>
 </div>
+<div class="inline-actions"><button id="home-add-meal" type="button">식사 기록</button><button id="home-add-workout" type="button">운동 기록</button></div>
 <dl>
 <div><dt>섭취</dt><dd id="home-calories-intake" class="value-debit"></dd></div>
 <div><dt>운동 소모</dt><dd id="home-calories-energy" class="value-credit"></dd></div>
@@ -460,7 +462,7 @@ input[data-clock]{font-size:16px;min-width:0}
 <button id="home-hidden-toggle" type="button" aria-expanded="false" aria-controls="home-hidden-records">숨긴 기록 보기 (0건)</button>
 <div id="home-hidden-records" hidden></div>
 </section>
-<section id="home-totals" aria-label="수입·지출과 운동 요약">
+<section id="home-totals" hidden aria-label="수입·지출과 운동 요약">
 <div><h2>오늘 합계</h2><dl><div><dt>지출</dt><dd id="home-today-expense"></dd></div><div><dt>기본 소모</dt><dd id="home-today-base"></dd></div><div><dt>음식·음주</dt><dd id="home-today-intake"></dd></div><div><dt>운동 소모</dt><dd id="home-today-energy"></dd></div><div><dt>남은 칼로리</dt><dd id="home-today-balance"></dd></div></dl></div>
 <div><h2 id="home-month-heading">이번 달 합계</h2><dl><div><dt>지출</dt><dd id="home-month-expense"></dd></div><div><dt>총섭취</dt><dd id="home-month-intake"></dd></div><div><dt>총소모</dt><dd id="home-month-energy"></dd></div><div><dt>누적 차이</dt><dd id="home-month-balance"></dd></div></dl></div>
 <p id="home-breakfast-note" hidden></p>
@@ -711,6 +713,7 @@ input[data-clock]{font-size:16px;min-width:0}
 <input id="card-reference" type="date">
 <p id="card-corporate-total"></p>
 <div id="card-overview" class="totals"></div>
+<details id="card-legacy"><summary>기존 기타 카드 내역</summary><div id="card-legacy-overview" class="totals"></div></details>
 <p id="card-registry-status" role="status"></p>
 <section id="card-detail" hidden>
 <h3 id="card-detail-title"></h3>
@@ -750,21 +753,7 @@ input[data-clock]{font-size:16px;min-width:0}
 <div><label for="card-use-date">사용 날짜</label><input id="card-use-date" type="date" required></div>
 <div><label for="card-use-merchant">사용처</label><input id="card-use-merchant" type="text" maxlength="120" required></div>
 <div><label for="card-use-amount">사용금액 (원)</label><input id="card-use-amount" type="number" min="1" max="1000000000" step="1" inputmode="numeric" required></div>
-<div><label for="card-use-purpose">사용 목적</label><input id="card-use-purpose" type="text" maxlength="200"></div>
-<div><label for="card-use-people">참석자</label><input id="card-use-people" type="text" maxlength="300"></div>
 </div>
-<div id="card-reimburse" class="fields">
-<div><label for="card-use-advance">사용액 중 대신 결제 (원)</label><input id="card-use-advance" type="number" min="0" max="1000000000" step="1"></div>
-<div><label for="card-use-refund">실제 돌려받은 금액 (원)</label><input id="card-use-refund" type="number" min="0" max="1000000000" step="1"></div>
-</div>
-<label for="card-collection">사람별 수금 내역</label>
-<textarea id="card-collection" rows="3" maxlength="3000" placeholder="한 줄에 한 사람: 이름 / 받을 금액 / 받은 금액"></textarea>
-<label class="calendar-check"><input id="card-use-linked" type="checkbox"> 이미 개인 수입·지출에 기록된 거래 · 카드 사용액에만 반영</label>
-<label for="card-use-photo">영수증 사진 첨부</label>
-<input id="card-use-photo" type="file" accept="image/*" capture="environment">
-<button id="card-remove-photo" type="button" hidden>저장된 영수증 사진 제거</button>
-<button id="card-voice" type="button">🎤 카드 사용 음성 입력 시작</button>
-<p id="card-voice-status" role="status">예: “카드 우리카드, 사용처 서울 식당, 금액 3만 원. 끝”</p>
 <button id="card-use-save" type="submit">카드 사용 저장</button>
 <button id="card-use-cancel" type="button" hidden>사용 기록 수정 취소</button>
 <p id="card-use-status" role="status"></p>
@@ -1802,9 +1791,6 @@ function renderRecordArticle(record, amounts) {
         if (hulaEditingId === record.id && voiceInput?.button === hulaVoice) {
           throw new Error('훌라 음성 입력을 종료한 뒤 수정 중인 게임을 삭제해 주세요.');
         }
-        if (cardEditingId === record.id && voiceInput?.button === cardVoice) {
-          throw new Error('카드 음성 입력을 종료한 뒤 수정 중인 기록을 삭제해 주세요.');
-        }
         if (vehicleEditingId === record.id && voiceInput?.button === vehicleVoice) {
           throw new Error('차량 음성 입력을 종료한 뒤 수정 중인 기록을 삭제해 주세요.');
         }
@@ -2034,13 +2020,15 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
         const candidates = prepareSpeechRecords(draft, editorText, todayDate(), selectedTime);
         if (candidates.length > 1) drafts = candidates.map(({voiceOriginal, ...item}) => item);
       }
-      if (!previousId) drafts = drafts.flatMap(item => {
-        const split = splitGolfActivity(item);
-        const legacyMatch = split.length > 1 && records.some(record => !record.golfLink &&
-          record.category === '스크린골프' && record.date === item.date &&
-          activityClock(record) === activityClock(item) && voiceMemoKey(record.memo) === voiceMemoKey(item.memo));
-        return legacyMatch ? [] : split;
-      });
+      if (!previousId) {
+        const result = drafts.find(item => !plannedDiaryAppointment(item, kstStamp(savedAt).day) &&
+          (['훌라', '골프·훌라'].includes(item.category) ||
+            (item.category === '스크린골프' || screenGolfContext(item.memo)) &&
+            (golfBetResult(item.memo) || /등수|\d+\s*등|손익|내기|게임비|정산|경기\s*결과/u.test(item.memo) ||
+              !workoutFields(item.memo))));
+        if (result) throw new Error('경기 결과와 손익은 ' +
+          (result.category === '훌라' ? '전투 훌라' : '스크린골프') + ' 메뉴에서 입력해 주세요.');
+      }
       drafts = drafts.map(item => {
         const inferred = ['운동', '스크린골프'].includes(item.category) && !item.golfOutcome
           ? workoutFields(item.memo) : null;
@@ -2346,14 +2334,13 @@ function completeVoiceInput(input) {
   if (button === voice && hasTranscript) saveEditor({fromVoice: true, rawSpeech: input.rawSpeech, priorMemo: input.initialMemo, startedAt: input.startedAt});
   if (button === golfVoice && hasTranscript) fillGolfFromVoice(input.field.value);
   if (button === hulaVoice && hasTranscript) fillHulaFromVoice(input.field.value);
-  if (button === cardVoice && hasTranscript) fillCardFromVoice(input.field.value);
   if (button === vehicleVoice && hasTranscript) fillVehicleFromVoice(input.field.value);
   if (button === farmVoice && hasTranscript) fillFarmFromVoice(input.field.value);
 }
 
 function commitSpeech(input, text) {
   const timer = input.button === voice && !input.initialMemo.trim() && /^(?:수영|실내\s*자전거|러닝\s*머신|걷기)\s*(?:시작|끝|종료)[\s.!?。]*$/u.test(text.trim());
-  const command = !timer && (input.button === voice || input.button === golfVoice || input.button === hulaVoice || input.button === cardVoice || input.button === vehicleVoice || input.button === farmVoice) && /(?<![\p{L}\p{N}_])끝[\s\p{P}]*$/u.exec(text);
+  const command = !timer && (input.button === voice || input.button === golfVoice || input.button === hulaVoice || input.button === vehicleVoice || input.button === farmVoice) && /(?<![\p{L}\p{N}_])끝[\s\p{P}]*$/u.exec(text);
   let content = command ? text.slice(0, command.index).trimEnd() : text;
   if (input.button === voice && content.trim()) {
     input.rawSpeech = [input.rawSpeech, content.trim()].filter(Boolean).join(' ');
@@ -2572,7 +2559,7 @@ function failMainVoice(input, message) {
 
 function toggleVoice(button, field, status) {
   if (button === voice && editorSaving || button === golfVoice && byId('golf-save').disabled ||
-      button === hulaVoice && byId('hula-save').disabled || button === cardVoice && byId('card-use-save').disabled ||
+      button === hulaVoice && byId('hula-save').disabled ||
       button === vehicleVoice && byId('vehicle-save').disabled || button === farmVoice && byId('farm-save').disabled) return;
   if (voiceInput) {
     const input = voiceInput;
@@ -2622,7 +2609,7 @@ function toggleVoice(button, field, status) {
   };
   if (button === voice) button.disabled = true;
   button.textContent = button === voice ? '듣는 중…' : button === golfVoice ? '골프 음성 입력 종료' :
-    button === hulaVoice ? '훌라 음성 입력 종료' : button === cardVoice ? '카드 음성 입력 종료' :
+    button === hulaVoice ? '훌라 음성 입력 종료' :
     button === vehicleVoice ? '차량 음성 입력 종료' : button === farmVoice ? '시골 음성 입력 종료' : '요청 음성 입력 종료';
   status.textContent = '음성 입력 시작 중…';
   startRecognition(voiceInput);
@@ -4310,23 +4297,27 @@ const cardDefaults = [
   {id: 'woori', name: '법인 우리카드', type: 'corporate', limit: 900000, period: 'quarter', from: '', to: '', topups: []},
   {id: 'kb', name: '법인 KB카드', type: 'corporate', limit: 500000, period: 'month', from: '', to: '', topups: []},
 ];
+const quickCardNames = {kb: '국민카드', woori: '우리카드'};
+
+function entryCards() {
+  return cardDefaults.filter(card => Object.hasOwn(quickCardNames, card.id)).map(base => {
+    const stored = cardSettings.find(card => card.id === base.id);
+    return {...(stored ?? base), limit: base.limit, period: base.period, archived: false};
+  });
+}
+
 const cardPeriods = {all: '누적', month: '월별', quarter: '분기별', year: '연간', range: '지정 기간'};
 const cardReference = byId('card-reference');
-const cardCollection = byId('card-collection');
 const cardUse = byId('card-use');
 const cardSelect = byId('card-use-card');
 const cardConfig = byId('card-config');
 const cardUseStatus = byId('card-use-status');
 const cardRegistryStatus = byId('card-registry-status');
-const cardVoice = byId('card-voice');
-const cardVoiceStatus = byId('card-voice-status');
-const cardPurpose = byId('card-use-purpose');
 let cardSettings = cardDefaults;
 let cardRecords = [];
 let cardEditingId = null;
 let cardConfigId = null;
 let cardDetailId = null;
-let cardAttachedPhoto = '';
 
 function readCards() {
   const raw = localStorage.getItem(cardKey);
@@ -4480,25 +4471,19 @@ function cardUseDetails(value, includePhoto = true) {
 
 function cardUseOptions(preferred = cardSelect.value) {
   const previous = cardRecords.find(record => record.id === cardEditingId)?.cardUse;
-  const active = cardSettings.filter(card => !card.archived || card.id === preferred && previous?.id === preferred);
-  if (previous?.id === preferred && !active.some(card => card.id === preferred)) {
-    active.push({...previous, archived: true});
-  }
-  cardSelect.replaceChildren(option('선택하세요', ''), ...active.map(card =>
-    option(card.name + (card.archived ? ' (삭제됨)' : ''), card.id)));
-  cardSelect.value = active.some(card => card.id === preferred) ? preferred : '';
-  const type = previous?.id === cardSelect.value ? previous.type : active.find(card => card.id === cardSelect.value)?.type;
-  const personal = type === 'personal';
-  byId('card-reimburse').hidden = !personal;
-  for (const id of ['card-use-advance', 'card-use-refund']) byId(id).disabled = !personal;
+  const active = entryCards();
+  const legacy = previous && !active.some(card => card.id === previous.id) ? previous : null;
+  const options = active.map(card => option(quickCardNames[card.id], card.id));
+  if (legacy) options.push(option(legacy.name + ' (기존 기록)', legacy.id));
+  cardSelect.replaceChildren(option('선택하세요', ''), ...options);
+  cardSelect.value = options.some(item => item.value === preferred) ? preferred : '';
 }
 
 function renderCardPeriod(records) {
   const list = byId('card-detail-records');
   const selected = renderManagementRange(list, records, byId('card-period-filter'), '등록된 사용 내역이 없습니다.');
-  const {used, due, received} = cardSettlement(selected);
-  showManagementSummary(byId('card-detail-summary'), ['카드 사용액 ' + moneyText(used),
-    '받을 돈 ' + moneyText(due), '받은 돈 ' + moneyText(received), '미수금 ' + moneyText(due - received)]);
+  const {used} = cardSettlement(selected);
+  showManagementSummary(byId('card-detail-summary'), ['카드 사용액 ' + moneyText(used)]);
 }
 
 function showCardDetail(card, records) {
@@ -4551,11 +4536,14 @@ function renderCards(records) {
     cardSettings.some(card => !card.archived && card.id === selectedCard) ? selectedCard : '';
   const ref = cardReference.value || todayDate();
   const overview = byId('card-overview');
+  const legacyOverview = byId('card-legacy-overview');
   overview.replaceChildren();
+  legacyOverview.replaceChildren();
   const statistics = byId('app-card-stats-list');
   statistics.replaceChildren();
   const grouped = new Map();
   const cards = new Map(cardSettings.map(card => [card.id, card]));
+  for (const card of entryCards()) cards.set(card.id, card);
   for (const record of records) {
     if (!validCardUse(record.cardUse)) continue;
     const {id, name, type} = record.cardUse;
@@ -4597,12 +4585,13 @@ function renderCards(records) {
       showCardDetail(card, uses);
       byId('card-detail').scrollIntoView({block: 'nearest'});
     };
-    const cardSummary = scheduleButton(title.textContent, cardDetails);
+    const cardSummary = scheduleButton(quickCardNames[card.id] ?? title.textContent, cardDetails);
     cardSummary.className = 'card-summary';
     const metric = document.createElement('span');
-    metric.textContent = '이번 달 사용 ' + moneyText(stats.month) +
-      (stats.limit ? ' · 잔여 ' + moneyText(Math.max(0, stats.limit - stats.period)) : '') +
-      (due > received ? ' · 미수 ' + moneyText(due - received) : '');
+    metric.textContent = stats.limit
+      ? cardPeriods[card.period] + ' 한도 ' + moneyText(stats.limit) + ' · 사용 ' + moneyText(stats.period) +
+        ' · 잔여 ' + moneyText(Math.max(0, stats.limit - stats.period))
+      : '이번 달 사용 ' + moneyText(stats.month);
     cardSummary.append(metric);
     box.append(cardSummary);
     cardLines(breakdown, [cardKind(card.type), ...labels]);
@@ -4629,8 +4618,9 @@ function renderCards(records) {
     if (!card.archived) management.append(scheduleButton('카드 수정', () => setCardConfig(card)),
       scheduleButton('카드 삭제', () => archiveCard(card)));
     if (management.childElementCount) box.append(management);
-    overview.append(box);
+    (Object.hasOwn(quickCardNames, card.id) ? overview : legacyOverview).append(box);
   }
+  byId('card-legacy').hidden = !legacyOverview.children.length;
   if (!overview.children.length) overview.textContent = '등록된 카드가 없습니다.';
   const selected = cards.get(cardDetailId);
   const uses = grouped.get(cardDetailId) ?? [];
@@ -4716,22 +4706,13 @@ function setCardUse(record) {
     byId('card-use-merchant').value = /^사용처:\s*(.+)$/m.exec(record.memo)?.[1] ?? '';
   }
   byId('card-use-amount').value = value?.amount ?? (record ? recordAmounts(record).expense || '' : '');
-  cardPurpose.value = value?.purpose ?? record?.memo ?? '';
-  byId('card-use-people').value = value?.people ?? '';
-  cardCollection.value = (value?.collection ?? []).map(person =>
-    [person.name, person.due, person.received].join(' / ')).join('\n');
-  byId('card-use-advance').value = value?.advance ?? '';
-  byId('card-use-refund').value = value?.refund ?? '';
-  byId('card-use-linked').checked = value?.onlyCard ?? false;
-  cardAttachedPhoto = value?.photo ?? '';
-  byId('card-remove-photo').hidden = !cardAttachedPhoto;
   byId('card-use-cancel').hidden = !record;
   byId('card-use-title').textContent = record ? '카드 사용 기록 수정' : '카드 사용 기록';
 }
 
 function openCardUse(record) {
-  if (voiceInput?.button === cardVoice || byId('card-use-save').disabled) {
-    report('카드 음성 입력이나 저장을 마친 뒤 사용 내역을 수정해 주세요.');
+  if (byId('card-use-save').disabled) {
+    report('저장을 마친 뒤 사용 내역을 수정해 주세요.');
     return;
   }
   openAppScreen('cards');
@@ -4761,67 +4742,30 @@ async function cardPhoto(file) {
   }
 }
 
-function fillCardFromVoice(text) {
-  const spoken = text.normalize('NFKC');
-  const normalized = value => value.toLowerCase().replace(/\s+/g, '').replace(/개인|법인|체크카드|카드/g, '');
-  const candidate = cardSettings.filter(card => !card.archived)
-    .sort((a, b) => normalized(b.name).length - normalized(a.name).length)
-    .find(card => normalized(card.name) && normalized(spoken).includes(normalized(card.name)));
-  if (candidate) cardUseOptions(candidate.id);
-  const amount = /(?:금액|사용액|결제금액|결제)\s*[:：]?\s*([\d,영공일이삼사오육칠팔구천백십억만\s]+)원/.exec(spoken) ??
-    /([\d,영공일이삼사오육칠팔구천백십억만\s]+)원/.exec(spoken);
-  if (amount && parseWon(amount[1]) > 0) byId('card-use-amount').value = parseWon(amount[1]);
-  const merchant = /(?:사용처|가맹점)\s*[:：]?\s*(.+?)(?=[,.;!?]|\s+(?:금액|사용액|결제금액|카드명)\s*[:：]?|$)/u.exec(spoken);
-  if (merchant) byId('card-use-merchant').value = merchant[1].trim();
-  cardVoiceStatus.textContent = '카드명·금액·사용처를 확인한 뒤 저장하세요.';
-}
-
 cardUse.onsubmit = async event => {
   event.preventDefault();
-  if (voiceInput?.button === cardVoice) {
-    cardUseStatus.textContent = '음성 입력을 종료한 뒤 저장해 주세요.';
-    return;
-  }
   const button = byId('card-use-save');
   if (button.disabled) return;
   const editing = cardEditingId;
   const original = cardRecords.find(record => record.id === editing);
-  const card = cardSettings.find(item => item.id === cardSelect.value) ??
-    (original?.cardUse?.id === cardSelect.value ? original.cardUse : null);
-  if (!card || card.archived && original?.cardUse?.id !== card.id) {
+  const oldUse = original?.cardUse;
+  const card = entryCards().find(item => item.id === cardSelect.value) ??
+    (oldUse?.id === cardSelect.value ? oldUse : null);
+  if (!card) {
     cardUseStatus.textContent = '사용할 카드를 선택해 주세요.';
     return;
   }
-  const previousType = original?.cardUse?.id === card.id ? original.cardUse.type : card.type;
-  const personal = previousType === 'personal';
-  const value = {id: card.id, name: card.name, type: previousType,
-    merchant: byId('card-use-merchant').value.trim(), purpose: cardPurpose.value.trim(),
-    people: byId('card-use-people').value.trim(), amount: byId('card-use-amount').valueAsNumber,
-    advance: personal ? byId('card-use-advance').valueAsNumber || 0 : 0,
-    refund: personal ? byId('card-use-refund').valueAsNumber || 0 : 0,
-    onlyCard: byId('card-use-linked').checked, photo: cardAttachedPhoto};
-  const collection = cardCollection.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => {
-    const parts = line.split('/').map(part => part.trim());
-    if (parts.length !== 3 || !parts.slice(1).every(part => /^\d[\d,]*$/.test(part))) return null;
-    return {name: parts[0], due: Number(parts[1].replaceAll(',', '')), received: Number(parts[2].replaceAll(',', ''))};
-  });
-  if (!validCardCollection(collection)) {
-    cardUseStatus.textContent = '수금 내역은 이름 / 받을 금액 / 받은 금액 순서로 입력해 주세요. 아직 받지 않았다면 0을 입력하세요.';
-    return;
-  }
-  if (collection.length) value.collection = collection;
+  const value = {...(oldUse ?? {purpose: original?.memo ?? '', people: '', advance: 0, refund: 0,
+    onlyCard: false, photo: ''}), id: card.id, name: oldUse?.id === card.id ? oldUse.name : card.name,
+    type: oldUse?.id === card.id ? oldUse.type : card.type,
+    merchant: byId('card-use-merchant').value.trim(), amount: byId('card-use-amount').valueAsNumber};
   const date = byId('card-use-date').value;
   if (!validScheduleDate(date) || !validCardUse(value)) {
-    cardUseStatus.textContent = '사용 정보를 확인해 주세요. 대신 낸 금액은 사용액 이내, 돌려받은 금액은 대신 낸 금액 이내여야 합니다.';
+    cardUseStatus.textContent = '날짜, 사용처와 금액을 확인해 주세요. 기존 대납액보다 적은 금액으로는 수정할 수 없습니다.';
     return;
   }
-  const file = byId('card-use-photo').files[0];
   button.disabled = true;
   try {
-    if (file) {
-      try { value.photo = await cardPhoto(file); }
-      catch { throw new Error('영수증 사진을 읽지 못했습니다. 다른 사진을 선택해 주세요.'); }
-    }
     await withRecords(records => {
       const draft = {id: editing ?? newId(), date, category: '지출', memo: value.purpose, cardUse: value};
       if (editing) {
@@ -4858,13 +4802,9 @@ cardReference.onchange = () => renderCards(cardRecords);
 cardSelect.onchange = () => cardUseOptions();
 byId('card-config-cancel').onclick = () => setCardConfig();
 byId('card-use-cancel').onclick = () => {
-  if (!byId('card-use-save').disabled && voiceInput?.button !== cardVoice) setCardUse();
+  if (!byId('card-use-save').disabled) setCardUse();
 };
-byId('card-remove-photo').onclick = () => {
-  cardAttachedPhoto = '';
-  byId('card-remove-photo').hidden = true;
-};
-cardVoice.onclick = () => toggleVoice(cardVoice, cardPurpose, cardVoiceStatus);
+
 window.addEventListener('storage', event => {
   if (event.key !== cardKey && event.key !== null) return;
   try {
@@ -7232,6 +7172,23 @@ function initializeLayout() {
   receiptPanel.id = 'entry-receipt-tools';
   appScreens.entry.append(byId('entry-save-result'), receiptPanel, byId('editor-section'));
   for (const key of layoutListScreens) appendRouteRecords(key);
+  appScreens.health.prepend(inlineActions(
+    scheduleButton('＋ 의료 기록', () => startLayoutEntry('병원', false)),
+    scheduleButton('＋ 보험 기록', () => startLayoutEntry('보험', false))));
+  appScreens.gatherings.prepend(scheduleButton('＋ 모임·가족 기록', () => startLayoutEntry('가족', false)));
+  byId('home-add-meal').onclick = () => startLayoutEntry('식사', false);
+  byId('home-add-workout').onclick = () => startLayoutEntry('운동', false);
+  byId('home-add-plan').onclick = () => {
+    openAppScreen('calendar');
+    if (activeAppScreen !== 'calendar') return;
+    selectedDay = todayDate();
+    displayedMonth = selectedDay.slice(0, 7);
+    bulkMonth.value = displayedMonth;
+    resetScheduleForm();
+    renderCalendar();
+    byId('schedule-entry').open = true;
+    byId('schedule-entry-toggle').focus();
+  };
   appScreens.fitness.append(managementTools('체중 입력·칼로리 분석', byId('energy-dashboard'), byId('weight-review')));
   appScreens.golf.append(scheduleButton('스크린골프 약속 등록', () => {
     openAppScreen('calendar');
@@ -7251,7 +7208,7 @@ function initializeLayout() {
   }));
   const cardForm = byId('card-use');
   const cardTitle = byId('card-use-title');
-  const cardPanel = managementTools('카드 사용·정산 입력');
+  const cardPanel = managementTools('카드 사용 입력');
   cardTitle.before(cardPanel);
   cardPanel.append(cardTitle, cardForm);
   appScreens.stats.append(byId('unified-section'));
@@ -7570,26 +7527,6 @@ function golfOutcomeCash(outcome) {
   const incoming = Math.max(0, outcome.net) + income;
   const outgoing = Math.max(0, -outcome.net) + expense;
   return {income: incoming, expense: outgoing, net: incoming - outgoing, pending: 0};
-}
-
-function splitGolfActivity(item) {
-  if (item.category !== '스크린골프' || item.referenceOnly) return [item];
-  const fitness = item.fitness ?? workoutFields(item.memo);
-  if (fitness?.type !== '스크린골프' || !fitness.minutes) return [item];
-  const net = golfBetResult(item.memo);
-  const match = golfBetPattern.exec(item.memo);
-  const golfLink = JSON.stringify([item.date, activityClock(item), voiceMemoKey(item.memo)]);
-  const costMemo = (match ? item.memo.slice(0, match.index) + ' ' + item.memo.slice(match.index + match[0].length) : item.memo)
-    .replace(/게임비/g, '이용료');
-  const {income, expense} = analyze(costMemo);
-  const other = income || expense ? {income, expense} : undefined;
-  if ((!net && !other) || !validGolfOutcome({net, other})) return [item];
-  const {fitness: _fitness, ...ledger} = item;
-  return [
-    {...item, category: '운동', memo: '스크린골프 ' + fitness.minutes + '분', fitness, golfLink, golfActivityMemo: item.memo},
-    {...ledger, memo: net ? '스크린골프 손익 ' + (net < 0 ? '손실 ' : '수익 ') + moneyText(Math.abs(net)) : '스크린골프 정산',
-      golfOutcome: {net, ...(other ? {other} : {})}, golfLink, golfActivityMemo: item.memo},
-  ];
 }
 
 function workoutIntensity(type, intensity, resistance = 8) {
