@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-03-quick-home-card">
+<meta name="app-revision" content="2026-12-03-hospital-appointments">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -604,15 +604,15 @@ input[data-clock]{font-size:16px;min-width:0}
 </div>
 </details>
 <details id="tracking-options">
-<summary>보험금·담배 구매 기록</summary>
+<summary id="tracking-summary">담배 구매 기록</summary>
 <div class="fields">
-<div><label for="insurance-claim">보험금 청구액 (원)</label><input id="insurance-claim" type="number" min="0" max="1000000000" step="1"></div>
-<div><label for="insurance-received">실제 수령 보험금 (원)</label><input id="insurance-received" type="number" min="0" max="1000000000" step="1"></div>
+<div id="insurance-claim-field" hidden><label for="insurance-claim">보험금 청구액 (원)</label><input id="insurance-claim" type="number" min="0" max="1000000000" step="1"></div>
+<div id="insurance-received-field" hidden><label for="insurance-received">실제 수령 보험금 (원)</label><input id="insurance-received" type="number" min="0" max="1000000000" step="1"></div>
 <div><label for="tobacco-quantity">담배 구입 수량</label><input id="tobacco-quantity" type="number" min="1" max="1000000" step="1"></div>
 <div><label for="tobacco-unit">담배 수량 단위</label><select id="tobacco-unit"><option value="갑">갑</option><option value="보루">보루</option><option value="개">개</option></select></div>
 <div><label for="tobacco-cost">담배 구입 지출 (원)</label><input id="tobacco-cost" type="number" min="0" max="1000000000" step="1"></div>
 </div>
-<p>보험금이 들어오면 같은 청구 기록의 수령액을 수정하세요. 담배 비용은 담배 구입만 기록한 항목에 입력하세요.</p>
+<p>담배 비용은 담배 구입만 기록한 항목에 입력하세요.</p>
 </details>
 <label class="calendar-check"><input id="entry-shared-meal" type="checkbox"> 공동 식사 · 개인 섭취량 미확인</label>
 <label id="reference-record-field" class="calendar-check" hidden><input id="reference-record" type="checkbox"> 미확인 참고 기록 · 수입·지출 합계 제외</label>
@@ -978,6 +978,7 @@ input[data-clock]{font-size:16px;min-width:0}
 <div><label for="schedule-date">날짜</label><input id="schedule-date" type="date" required></div>
 <div id="schedule-golf-fields"><label for="schedule-golf-time">시간 (선택)</label><input id="schedule-golf-time" type="text" inputmode="numeric" data-clock placeholder="18:30 (1830)" aria-describedby="schedule-time-help"><small id="schedule-time-help">24시간제 · 기본 30분 간격</small></div>
 <div><label for="schedule-kind">일정 종류</label><select id="schedule-kind"></select></div>
+<div id="schedule-hospital-field" hidden><label for="schedule-hospital">병원명</label><input id="schedule-hospital" maxlength="100" disabled></div>
 <div id="schedule-personal"><label for="schedule-title">내용</label><input id="schedule-title" type="text" maxlength="120" required></div>
 </div>
 <details id="schedule-advanced">
@@ -1428,6 +1429,7 @@ function updateAnalysis() {
     const type = exerciseType.value.trim();
     category.value = /스크린\s*골프/.test(type) && classifyDiary(text, result) === '스크린골프' ? '스크린골프' :
       type ? '운동' : bodyWeight.value ? '체중' : text ? classifyDiary(text, result) : '일상';
+    if (!category.value) category.value = '기타';
   }
   renderCaloriePreview();
   updateEditorSave();
@@ -1649,7 +1651,7 @@ function setEditor(record) {
   date.value = record?.date ?? todayDate();
   recordTimeField.value = record?.time ?? '';
   suggestedEntryTime = '';
-  const names = [...new Set([...categories, ...(record ? [record.category] : [])])];
+  const names = [...new Set([...categories.filter(name => record || !['보험', '병원·보험'].includes(name)), ...(record ? [record.category] : [])])];
   setCategories(category, names, record?.category ?? '일상');
   categoryOverride = Boolean(record);
   categoryWasChosen = Boolean(record?.categoryManual);
@@ -2028,6 +2030,10 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
               !workoutFields(item.memo))));
         if (result) throw new Error('경기 결과와 손익은 ' +
           (result.category === '훌라' ? '전투 훌라' : '스크린골프') + ' 메뉴에서 입력해 주세요.');
+      }
+      if (!previousId && drafts.some(item => (item.category === '보험' || classifyDiary(item.memo) === '보험') &&
+          /보험\s*증권|(?:보험금|실손|실비).*(?:청구|지급|수령|받|환급)/u.test(item.memo))) {
+        throw new Error('보험증권·청구·지급 내역은 일반 기록에서 등록할 수 없습니다.');
       }
       drafts = drafts.map(item => {
         const inferred = ['운동', '스크린골프'].includes(item.category) && !item.golfOutcome
@@ -5406,6 +5412,12 @@ function validTobacco(value) {
 }
 
 function trackingFields(record) {
+  const existingInsurance = Boolean(record?.insurance);
+  for (const id of ['insurance-claim', 'insurance-received']) {
+    byId(id + '-field').hidden = !existingInsurance;
+    byId(id).disabled = !existingInsurance;
+  }
+  byId('tracking-summary').textContent = existingInsurance ? '기존 보험금·담배 구매 기록' : '담배 구매 기록';
   byId('insurance-claim').value = record?.insurance?.claim ?? '';
   byId('insurance-received').value = record?.insurance?.received ?? '';
   byId('tobacco-quantity').value = record?.tobacco?.quantity ?? '';
@@ -7147,7 +7159,7 @@ function initializeLayout() {
     screen.id = 'app-screen-' + key;
     appScreens[key] = screen;
     root.append(screen);
-    if (['entry', 'voice', 'vehicle'].includes(key)) continue;
+    if (['entry', 'voice', 'vehicle', 'health'].includes(key)) continue;
     const button = scheduleButton('', () => openAppScreen(key));
     const symbol = document.createElement('span');
     const label = document.createElement('span');
@@ -7172,9 +7184,6 @@ function initializeLayout() {
   receiptPanel.id = 'entry-receipt-tools';
   appScreens.entry.append(byId('entry-save-result'), receiptPanel, byId('editor-section'));
   for (const key of layoutListScreens) appendRouteRecords(key);
-  appScreens.health.prepend(inlineActions(
-    scheduleButton('＋ 의료 기록', () => startLayoutEntry('병원', false)),
-    scheduleButton('＋ 보험 기록', () => startLayoutEntry('보험', false))));
   appScreens.gatherings.prepend(scheduleButton('＋ 모임·가족 기록', () => startLayoutEntry('가족', false)));
   byId('home-add-meal').onclick = () => startLayoutEntry('식사', false);
   byId('home-add-workout').onclick = () => startLayoutEntry('운동', false);
@@ -8071,6 +8080,7 @@ const scheduleKinds = {
   'farm-work': {label: '농사·작업 예정', short: '농사', farm: true},
   'swim-plan': {label: '수영 이용 예정', short: '수영', activity: true, closure: 'pool'},
   'gym-plan': {label: '헬스 이용 예정', short: '헬스', activity: true, closure: 'gym'},
+  'hospital-plan': {label: '병원 방문·치료 예약', short: '병원', appointment: true},
   'workout-plan': {label: '운동', short: '운동', activity: true},
   'golf-plan': {label: '스크린골프 약속', short: '골프', appointment: true},
   d: {label: '데이 (D)', short: 'D', shift: true},
@@ -8166,7 +8176,7 @@ function scheduleTitleWithPeople(event, day) {
   const task = isRuralWorkVisit(event) ? event.tasks?.find(task =>
     (!day || task.date === day) && diaryAppointmentTitle(task.title) !== diaryAppointmentTitle(title)) : null;
   const people = event.people && !scheduleTitleKey(title).includes(scheduleTitleKey(event.people)) ? event.people : '';
-  return [title, task?.title, people].filter(Boolean).join(' · ');
+  return [event.kind === 'hospital-plan' ? event.hospital : '', title, task?.title, people].filter(Boolean).join(' · ');
 }
 
 function isRuralWorkVisit(event) {
@@ -8385,7 +8395,7 @@ function availableScheduleEvents() {
   return calendarEvents.filter(event => {
     const sourceTitle = ['golf-plan', 'personal'].includes(event.kind) && /스크린\s*골프/u.test(event.title ?? '')
       ? event.title : displayScheduleTitle(event);
-    const key = JSON.stringify([event.date, scheduleEnd(event), event.kind, scheduleTitleKey(sourceTitle), event.time || '', event.pickup || '', event.people || '']);
+    const key = JSON.stringify([event.date, scheduleEnd(event), event.kind, scheduleTitleKey(sourceTitle), event.time || '', event.pickup || '', event.people || '', event.hospital || '']);
     if (!scheduleKinds[event.kind] || !eventLabel(event)?.trim() || seen.has(key) || closures.has(event.date + '|' + scheduleKinds[event.kind]?.closure)) return false;
     seen.add(key);
     return true;
@@ -8410,7 +8420,7 @@ function eventLabel(event, includeTime = true) {
   if (kind.renewal) return (isDecemberSwimRenewal(event) ? decemberSwimTitle : '남구국민체육센터 1관 · ' + kind.label) + ' · ' +
     event.date.slice(5) + (event.end && event.end !== event.date ? ' ~ ' + event.end.slice(5) : '');
   const titleKey = scheduleTitleKey(displayScheduleTitle(event));
-  if (event.diarySource || titleKey === scheduleTitleKey(kind.label) ||
+  if (event.kind === 'hospital-plan' || event.diarySource || titleKey === scheduleTitleKey(kind.label) ||
       event.kind === 'golf-plan' && titleKey.startsWith('스크린골프')) {
     return title + (time ? ' · ' + time : '');
   }
@@ -8670,7 +8680,7 @@ async function syncDiarySchedules(records) {
 
 function eventSlot(event) {
   const kind = scheduleKinds[event.kind];
-  return event.date + '|' + (kind.shift ? 'shift' : kind.facility || event.kind + '|' + event.title.trim().replace(/\s+/g, ' '));
+  return event.date + '|' + (kind.shift ? 'shift' : kind.facility || event.kind + '|' + (event.kind === 'hospital-plan' ? scheduleTitleKey(event.hospital) + '|' : '') + event.title.trim().replace(/\s+/g, ' '));
 }
 
 function scheduleBadge(kind, label) {
@@ -8871,6 +8881,10 @@ function scheduleFields() {
   byId('schedule-reminder-date').disabled = !farm;
   byId('schedule-reminder-time').disabled = !farm;
   const evening = scheduleKind.value === 'e';
+  const hospital = scheduleKind.value === 'hospital-plan';
+  byId('schedule-hospital-field').hidden = !hospital;
+  byId('schedule-hospital').disabled = !hospital;
+  byId('schedule-hospital').required = hospital;
   byId('schedule-personal').hidden = !personal;
   byId('schedule-end-field').hidden = !personal;
   byId('schedule-end').disabled = !personal;
@@ -8920,6 +8934,7 @@ function editSchedule(event) {
   }
   scheduleKind.value = event.kind;
   scheduleTitle.value = event.title;
+  byId('schedule-hospital').value = event.hospital ?? '';
   byId('schedule-tasks').value = (event.tasks ?? []).map(task => task.date + ' ' + task.title).join('\n');
   byId('schedule-golf-time').value = normalizedClock(event.time);
   byId('schedule-golf-people').value = event.people ?? '';
@@ -8971,6 +8986,13 @@ scheduleForm.onsubmit = async event => {
   const timed = farm || entry.kind === 'personal' || Boolean(scheduleKinds[entry.kind].appointment || scheduleKinds[entry.kind].activity);
   const named = timed || farm;
   entry.title = named ? scheduleTitle.value.trim() : '';
+  if (entry.kind === 'hospital-plan') {
+    entry.hospital = byId('schedule-hospital').value.trim();
+    if (!entry.hospital) {
+      showError(new Error('병원명을 입력해 주세요.'));
+      return;
+    }
+  }
   const metadata = dinnerTitleMetadata(entry.date, entry.title);
   if (metadata) Object.assign(entry, metadata);
   const end = named ? byId('schedule-end').value : '';
@@ -9247,7 +9269,7 @@ async function checkPickupAlerts() {
   }
 }
 
-for (const kind of ['personal', 'golf-plan', 'workout-plan', 'swim-plan', 'gym-plan', 'farm-visit', 'farm-work']) scheduleKind.append(option(scheduleKinds[kind].label, kind));
+for (const kind of ['personal', 'hospital-plan', 'golf-plan', 'workout-plan', 'swim-plan', 'gym-plan', 'farm-visit', 'farm-work']) scheduleKind.append(option(scheduleKinds[kind].label, kind));
 for (const kind of monthlyKinds) {
   scheduleKind.append(option(scheduleKinds[kind].label, kind));
   if (scheduleKinds[kind].shift) {
