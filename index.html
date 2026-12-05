@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-05-hula-net">
+<meta name="app-revision" content="2026-12-05-batch-import">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -309,6 +309,9 @@ html{font-size:110%}
 #app-menu .app-menu-button{display:grid;grid-template-columns:auto minmax(0,1fr);text-align:left;align-content:center;column-gap:6px;min-height:64px;padding:8px;overflow-wrap:anywhere}
 .app-menu-metric{grid-column:2;font-size:.75rem;color:#425d77;font-weight:400}
 .management-tools{margin:8px 0;padding:8px 12px;border:1px solid #dce7f2;border-radius:12px;background:#fbfdff}
+#batch-text{width:100%;box-sizing:border-box}
+#batch-results p{overflow-wrap:anywhere}
+#batch-results input{width:auto;min-height:auto}
 .management-tools>summary{cursor:pointer;min-height:38px;align-content:center;font-weight:650}
 .management-range{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:6px 0}
 .management-range input{min-width:0;width:100%}
@@ -675,6 +678,15 @@ input[data-clock]{font-size:16px;min-width:0}
 <details><summary>필드골프 기록 보기</summary><div id="field-golf-records"></div></details>
 <p id="golf-streak" role="status" hidden></p>
 </section>
+<details id="batch-import" class="management-tools">
+<summary>여러 기록 붙여넣기</summary>
+<p>ChatGPT에서 정리한 기록을 한 줄에 한 건씩 붙여 넣으세요. 날짜만 적은 줄은 다음 기록에도 적용됩니다. 날짜를 생략하면 현재 선택된 날짜를 사용합니다.</p>
+<label for="batch-text">붙여넣을 기록</label>
+<textarea id="batch-text" rows="5" maxlength="20000" placeholder="2026-12-05&#10;09:00 운동 실내자전거 30분&#10;12:30 식사 귤 1개&#10;전투 훌라 -340000원"></textarea>
+<div class="inline-actions"><button id="batch-preview" type="button">분류·중복 확인</button><button id="batch-save" type="button" disabled>선택한 기록 저장</button></div>
+<p id="batch-status" role="status"></p>
+<div id="batch-results"></div>
+</details>
 <section id="hula-section" aria-labelledby="hula-heading">
 <h2 id="hula-heading">전투 훌라 손익</h2>
 <div id="hula-period-totals" role="status"></div>
@@ -6465,6 +6477,222 @@ function prepareSpeechRecords(draft, raw, spokenDay, selectedTime) {
     ? activities : [prepare(workoutMemo(source))];
 }
 
+function batchGameAmount(text) {
+  const bet = golfBetResult(text);
+  if (bet) return bet;
+  const signed = /(?:^|\s|[:：])([+−-])\s*(\d[\d,]*)\s*원?(?=$|[\s.!?])/u.exec(text);
+  if (signed) return Number(signed[2].replaceAll(',', '')) * (signed[1] === '+' ? 1 : -1);
+  const labelled = /(?:수익|이익|손실)\s*([\d,영공일이삼사오육칠팔구천백십억만\s]+)원/u.exec(text);
+  return labelled ? parseWon(labelled[1]) * (labelled[0].startsWith('손실') ? -1 : 1) : null;
+}
+
+function batchImportRows(text, today) {
+  const rows = [];
+  let day = selectedRecordDay || today;
+  for (const source of text.split(/\r?\n/u)) {
+    const line = source.trim().replace(/^(?:[-*•]\s+|\d+[.)]\s+)/u, '').trim();
+    if (!line || /^(?:```\w*|---+)$/u.test(line)) continue;
+    const iso = /^(\d{4})[.\/-](\d{1,2})[.\/-](\d{1,2})\.?(?:\([월화수목금토일](?:요일)?\))?(?=\s|$)/u.exec(line);
+    const korean = /^(?:(\d{4})\s*년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일(?:에)?(?=\s|$)/u.exec(line);
+    const explicitDay = iso ?? korean;
+    let body = line;
+    if (explicitDay) {
+      const [, year = day.slice(0, 4), month, date] = explicitDay;
+      const candidate = [year, month.padStart(2, '0'), date.padStart(2, '0')].join('-');
+      body = line.slice(explicitDay[0].length).trim();
+      if (!validScheduleDate(candidate)) {
+        rows.push({line, error: '날짜를 확인해 주세요.'});
+        continue;
+      }
+      if (!body) {
+        day = candidate;
+        continue;
+      }
+    }
+    const fallback = explicitDay ? [explicitDay[1] ?? day.slice(0, 4), explicitDay[2].padStart(2, '0'), explicitDay[3].padStart(2, '0')].join('-') : day;
+    const leadingClock = diaryClock(body);
+    const leadingTime = leadingClock?.start === 0 ? leadingClock : null;
+    if (leadingTime && !/^(?:부터|\s*[~～–—-])/u.test(body.slice(leadingTime.end))) body = body.slice(leadingTime.end).replace(/^에?\s*/u, '');
+    const explicitPlan = /^일정\s*[:：]?\s+/u.test(body);
+    body = body.replace(/^일정\s*[:：]?\s+/u, '');
+    if (!body) {
+      rows.push({line, error: '내용을 입력해 주세요.'});
+      continue;
+    }
+    const draft = {...speechActivity(body, fallback, today), time: leadingTime?.time ?? memoClock(body)};
+    if (leadingTime) draft.timeManual = true;
+    if (explicitPlan) draft.category = '일정';
+    const appointment = plannedDiaryAppointment(draft, today);
+    if (appointment) {
+      rows.push({line, draft: placeFutureDiaryNote({...draft, category: '일정', diaryAppointment: appointment}, today)});
+      continue;
+    }
+    if (draft.category === '일정' || draft.date > today) {
+      rows.push({line, error: '예정 날짜와 일정 내용을 확인해 주세요. 예정 항목은 “일정 제목”으로 입력할 수 있습니다.'});
+      continue;
+    }
+    const game = /훌라/u.test(body) ? '훌라' :
+      fieldGolfContext(body) ? '필드골프' : screenGolfContext(body) ? '스크린골프' : '';
+    const net = batchGameAmount(body);
+    if (game && draft.category !== '지출' && (game === '훌라' || net !== null || /손익|내기|수익|손실/u.test(body))) {
+      if (net === null || !validHulaNet(net)) {
+        rows.push({line, error: '게임 손익을 +50000원 또는 -50000원처럼 입력해 주세요.'});
+        continue;
+      }
+      const {fitness, ...result} = draft;
+      result.category = game;
+      if (game === '훌라') result.hula = {net};
+      if (game === '스크린골프') result.golfOutcome = {net};
+      if (game === '필드골프' && !golfBetResult(body)) {
+        result.memo = body + ' · ' + moneyText(Math.abs(net)) + (net < 0 ? ' 잃음' : ' 땄음');
+      }
+      rows.push({line, draft: result});
+      if (game !== '훌라' && fitness?.minutes) {
+        rows.push({line, draft: {...draft, category: '운동', memo: game + ' ' + fitness.minutes + '분'}});
+      }
+      continue;
+    }
+    if (draft.fitness) {
+      draft.category = '운동';
+      if (draft.fitness.type === '실내자전거') draft.fitness.resistance ??= 8;
+    }
+    rows.push({line, draft});
+  }
+  return rows;
+}
+
+function batchGameResult(record) {
+  if (validHula(record.hula)) return ['훌라', hulaNet(record.hula)];
+  if (validGolf(record.golf)) return ['스크린골프', golfCashFlow(record.golf).net];
+  if (validGolfOutcome(record.golfOutcome)) return ['스크린골프', record.golfOutcome.net];
+  if (record.category === '필드골프' || record.category === '훌라' || record.category === '스크린골프') {
+    const amount = batchGameAmount(record.memo);
+    if (amount !== null) return [record.category, amount];
+  }
+  return [];
+}
+
+function batchDuplicate(draft, records, schedules) {
+  const appointment = draft.diaryAppointment;
+  const matchesAppointment = other => other && appointment.date === other.date &&
+    diaryAppointmentTitle(appointment.title) === diaryAppointmentTitle(other.title ?? '') &&
+    (!appointment.time || !other.time || appointment.time === other.time);
+  if (appointment && schedules.some(matchesAppointment)) return '기존 일정과 중복';
+  const time = activityClock(draft);
+  const memoKey = item => {
+    const body = appointmentDate(item.memo, item.date, item.date).text;
+    const clock = diaryClock(body);
+    return voiceMemoKey(clock?.start === 0 ? body.slice(clock.end).replace(/^에?\s*/u, '') : body);
+  };
+  const [game, net] = batchGameResult(draft);
+  for (const record of records) {
+    if (appointment && matchesAppointment(record.diaryAppointment)) return '같은 일정이 이미 있음';
+    if (record.date !== draft.date || Boolean(record.diaryAppointment) !== Boolean(appointment)) continue;
+    const otherTime = activityClock(record);
+    if (time && otherTime && time !== otherTime) continue;
+    if (game) {
+      const [otherGame, otherNet] = batchGameResult(record);
+      if (game === otherGame && net === otherNet) return '같은 게임 손익이 이미 있음';
+    }
+    if (record.category === draft.category && memoKey(record) === memoKey(draft) &&
+        sameFitness(record.fitness, draft.fitness) && sameTracking(record, draft)) return '같은 기록이 이미 있음';
+    if (possibleCalorieDuplicate(draft, record)) return batchSimilarEnergy;
+  }
+  return '';
+}
+
+const batchSimilarEnergy = '비슷한 식사·운동 기록이 있음';
+
+function setupBatchImport() {
+  const input = byId('batch-text');
+  const preview = byId('batch-preview');
+  const save = byId('batch-save');
+  const results = byId('batch-results');
+  const status = byId('batch-status');
+  let selection = [];
+  input.oninput = () => {
+    selection = [];
+    results.replaceChildren();
+    status.textContent = '';
+    save.disabled = true;
+  };
+  preview.onclick = async () => {
+    input.disabled = preview.disabled = true;
+    save.disabled = true;
+    results.replaceChildren();
+    selection = [];
+    try {
+      const today = todayDate();
+      const rows = batchImportRows(input.value, today);
+      if (!rows.length || rows.length > 100) {
+        status.textContent = '한 번에 1~100건을 붙여 넣어 주세요.';
+        return;
+      }
+      const records = await withRecords(current => [...current]);
+      const schedules = readSchedule().events;
+      for (const {line, draft, error} of rows) {
+        const row = document.createElement('p');
+        if (!draft) row.textContent = line + ' · ' + error;
+        else {
+          const duplicate = batchDuplicate(draft, records, schedules);
+          const label = document.createElement('label');
+          const box = document.createElement('input');
+          const day = draft.diaryAppointment?.date ?? draft.date;
+          const time = draft.diaryAppointment ? draft.diaryAppointment.time : activityClock(draft);
+          box.type = 'checkbox';
+          box.checked = !duplicate;
+          box.disabled = Boolean(duplicate && duplicate !== batchSimilarEnergy);
+          label.append(box, ' ' + [day, time, categoryLabel(draft.category), draft.diaryAppointment?.title ?? draft.memo, duplicate].filter(Boolean).join(' · '));
+          row.append(label);
+          selection.push({box, draft, line, duplicate});
+          if (!duplicate) records.push(draft);
+        }
+        results.append(row);
+      }
+      status.textContent = rows.length + '건을 확인했습니다. 중복은 제외했습니다. 비슷한 식사·운동은 별개 활동일 때만 선택하세요.';
+      results.onchange = () => { save.disabled = !selection.some(({box}) => box.checked); };
+      results.onchange();
+    } catch (error) {
+      status.textContent = '확인 실패 · ' + error.message;
+    } finally {
+      preview.disabled = input.disabled = false;
+    }
+  };
+  save.onclick = async () => {
+    save.disabled = input.disabled = preview.disabled = true;
+    try {
+      const selected = selection.filter(({box}) => box.checked);
+      const {added, skipped} = await withRecords(records => {
+        const savedAt = new Date();
+        const schedules = readSchedule().events;
+        const added = [];
+        const skipped = [];
+        for (const {draft, line, duplicate} of selected) {
+          const warning = batchDuplicate(draft, [...records, ...added], schedules);
+          if (warning && (warning !== duplicate || warning !== batchSimilarEnergy)) {
+            skipped.push(line);
+            continue;
+          }
+          withWorkoutCalories(draft, [...added, ...records]);
+          added.push(newTimedRecord({...draft, id: newId()}, savedAt));
+        }
+        if (added.length) writeRecords([...added, ...records]);
+        if (added.length) render([...added, ...records]);
+        return {added, skipped};
+      });
+      results.replaceChildren();
+      selection = [];
+      status.textContent = added.length + '건 저장 완료' + (skipped.length ? ' · 중복 ' + skipped.length + '건 제외' : '');
+
+    } catch (error) {
+      status.textContent = '저장 실패 · ' + error.message;
+      save.disabled = false;
+    } finally {
+      input.disabled = preview.disabled = false;
+    }
+  };
+}
+
 function cleanSpokenRecord(text) {
   // Remove isolated disfluencies without rewriting names, dates, quantities, or amounts.
   return text.replace(/^(?:\s*(?:음+|어+|아+|저기요)[,，.!?…]+\s*)+/u, '').trim();
@@ -7114,6 +7342,7 @@ function initializeLayout() {
   const receiptPanel = managementTools('영수증 촬영·입력', byId('receipt-section'));
   receiptPanel.id = 'entry-receipt-tools';
   appScreens.entry.append(byId('entry-save-result'), receiptPanel, byId('editor-section'));
+  appScreens.entry.append(byId('batch-import'));
   for (const key of layoutListScreens) appendRouteRecords(key);
   appScreens.gatherings.prepend(scheduleButton('＋ 모임·가족 기록', () => startLayoutEntry('가족', false)));
   byId('home-add-meal').onclick = () => startLayoutEntry('식사', false);
@@ -9408,6 +9637,7 @@ familyForm.onsubmit = async event => {
 };
 
 initializeLayout();
+setupBatchImport();
 withRecords(records => render(fillWeekdayBreakfasts(records))).then(showCalorieNotice).catch(error => {
   report(error.message, true);
   showCalorieNotice();
