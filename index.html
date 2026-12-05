@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-05-shared-record-date">
+<meta name="app-revision" content="2026-12-05-hula-net">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -677,27 +677,16 @@ input[data-clock]{font-size:16px;min-width:0}
 </section>
 <section id="hula-section" aria-labelledby="hula-heading">
 <h2 id="hula-heading">전투 훌라 손익</h2>
+<div id="hula-period-totals" role="status"></div>
 <form id="hula-form">
 <h3 id="hula-title">게임 기록</h3>
 <div class="fields">
 <div><label for="hula-date">게임 날짜</label><input id="hula-date" type="date" required></div>
-<div><label for="hula-count">참석 인원</label><input id="hula-count" type="number" min="1" step="1" inputmode="numeric" required></div>
-<div><label for="hula-start">시작 시간</label><input id="hula-start" type="text" inputmode="numeric" data-clock required></div>
-<div><label for="hula-end">종료 시간</label><input id="hula-end" type="text" inputmode="numeric" data-clock required></div>
+<div><label for="hula-net">손익 금액 (원)</label><input id="hula-net" inputmode="decimal" placeholder="-340000" required maxlength="20" aria-describedby="hula-net-help"></div>
 </div>
-<label for="hula-names">참석자 이름</label>
-<textarea id="hula-names" rows="2" placeholder="쉼표나 줄바꿈으로 이름 구분" required></textarea>
-<div id="hula-cash" class="fields"></div>
-<p>별도 지출은 게임 손익과 따로 집계합니다. 남은 현금에서 이미 빠진 지출은 ‘보유 현금으로 낸 별도 지출’에 입력하세요.</p>
+<p id="hula-net-help">수익은 +, 손실은 −로 입력하세요.</p>
+<div class="inline-actions"><button id="hula-positive" type="button" aria-label="수익 부호">+</button><button id="hula-negative" type="button" aria-label="손실 부호">−</button><button id="hula-save" type="submit">훌라 게임 저장</button><button id="hula-cancel" type="button" hidden>훌라 수정 취소</button></div>
 <p id="hula-preview" role="status"></p>
-<label for="hula-memo">게임 메모</label>
-<div class="entry-memo-save">
-<textarea id="hula-memo" rows="3"></textarea>
-<button id="hula-save" type="submit">훌라 게임 저장</button>
-</div>
-<button id="hula-voice" type="button">🎤 훌라 음성 입력 시작</button>
-<p id="hula-voice-status" role="status">예: “3명, 참석자 민수, 영수, 철수. 시작 19시, 종료 22시, 시작 현금 5만 원, 남은 현금 7만 원. 끝”</p>
-<button id="hula-cancel" type="button" hidden>훌라 수정 취소</button>
 <p id="hula-status" role="status"></p>
 </form>
 <h3>월별·연간 통계</h3>
@@ -1763,7 +1752,7 @@ function renderRecordArticle(record, amounts) {
       openCardUse(record);
       return;
     }
-    if (validHula(record.hula)) {
+    if (validHula(record.hula) || record.category === '훌라') {
       openHulaEditor(record);
       return;
     }
@@ -1790,9 +1779,6 @@ function renderRecordArticle(record, amounts) {
         }
         if (golfEditingId === record.id && voiceInput?.button === golfVoice) {
           throw new Error('골프 음성 입력을 종료한 뒤 수정 중인 게임을 삭제해 주세요.');
-        }
-        if (hulaEditingId === record.id && voiceInput?.button === hulaVoice) {
-          throw new Error('훌라 음성 입력을 종료한 뒤 수정 중인 게임을 삭제해 주세요.');
         }
         if (vehicleEditingId === record.id && voiceInput?.button === vehicleVoice) {
           throw new Error('차량 음성 입력을 종료한 뒤 수정 중인 기록을 삭제해 주세요.');
@@ -2339,14 +2325,13 @@ function completeVoiceInput(input) {
   if (button === voice && hasTranscript && !input.initialMemo.trim() && workoutCommand(input.rawSpeech)) return;
   if (button === voice && hasTranscript) saveEditor({fromVoice: true, rawSpeech: input.rawSpeech, priorMemo: input.initialMemo, startedAt: input.startedAt});
   if (button === golfVoice && hasTranscript) fillGolfFromVoice(input.field.value);
-  if (button === hulaVoice && hasTranscript) fillHulaFromVoice(input.field.value);
   if (button === vehicleVoice && hasTranscript) fillVehicleFromVoice(input.field.value);
   if (button === farmVoice && hasTranscript) fillFarmFromVoice(input.field.value);
 }
 
 function commitSpeech(input, text) {
   const timer = input.button === voice && !input.initialMemo.trim() && /^(?:수영|실내\s*자전거|러닝\s*머신|걷기)\s*(?:시작|끝|종료)[\s.!?。]*$/u.test(text.trim());
-  const command = !timer && (input.button === voice || input.button === golfVoice || input.button === hulaVoice || input.button === vehicleVoice || input.button === farmVoice) && /(?<![\p{L}\p{N}_])끝[\s\p{P}]*$/u.exec(text);
+  const command = !timer && (input.button === voice || input.button === golfVoice || input.button === vehicleVoice || input.button === farmVoice) && /(?<![\p{L}\p{N}_])끝[\s\p{P}]*$/u.exec(text);
   let content = command ? text.slice(0, command.index).trimEnd() : text;
   if (input.button === voice && content.trim()) {
     input.rawSpeech = [input.rawSpeech, content.trim()].filter(Boolean).join(' ');
@@ -2565,7 +2550,6 @@ function failMainVoice(input, message) {
 
 function toggleVoice(button, field, status) {
   if (button === voice && editorSaving || button === golfVoice && byId('golf-save').disabled ||
-      button === hulaVoice && byId('hula-save').disabled ||
       button === vehicleVoice && byId('vehicle-save').disabled || button === farmVoice && byId('farm-save').disabled) return;
   if (voiceInput) {
     const input = voiceInput;
@@ -2615,7 +2599,6 @@ function toggleVoice(button, field, status) {
   };
   if (button === voice) button.disabled = true;
   button.textContent = button === voice ? '듣는 중…' : button === golfVoice ? '골프 음성 입력 종료' :
-    button === hulaVoice ? '훌라 음성 입력 종료' :
     button === vehicleVoice ? '차량 음성 입력 종료' : button === farmVoice ? '시골 음성 입력 종료' : '요청 음성 입력 종료';
   status.textContent = '음성 입력 시작 중…';
   startRecognition(voiceInput);
@@ -4025,11 +4008,7 @@ golfForm.onsubmit = async event => {
 
 const hulaForm = byId('hula-form');
 const hulaDate = byId('hula-date');
-const hulaCount = byId('hula-count');
-const hulaNames = byId('hula-names');
-const hulaMemo = byId('hula-memo');
-const hulaVoice = byId('hula-voice');
-const hulaVoiceStatus = byId('hula-voice-status');
+const hulaAmount = byId('hula-net');
 const hulaStatus = byId('hula-status');
 const hulaMonth = byId('hula-month');
 const hulaYear = byId('hula-year');
@@ -4046,32 +4025,33 @@ function hulaDuration(start, end) {
 }
 
 function hulaNet(game) {
-  return game.closing - game.opening - game.added + game.cashExpense;
+  return game.net ?? (game.closing - game.opening - game.added + game.cashExpense);
 }
 
 function hulaCashFlow(game) {
   const net = hulaNet(game);
-  return {income: Math.max(0, net), expense: Math.max(0, -net) + game.cashExpense + game.otherExpense};
+  return {income: Math.max(0, net), expense: Math.max(0, -net) + (game.cashExpense ?? 0) + (game.otherExpense ?? 0)};
 }
 
 function validHula(game) {
-  if (!game || !Array.isArray(game.names) || !game.names.length ||
+  if (!game || (game.net !== undefined && !validHulaNet(game.net))) return false;
+  if (Object.keys(game).length === 1 && validHulaNet(game.net)) return true;
+  if (!Array.isArray(game.names) || !game.names.length ||
       !game.names.every(name => typeof name === 'string' && name.trim())) return false;
   const time = value => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
   return time(game.start) && time(game.end) && hulaDuration(game.start, game.end) > 0 &&
     Object.keys(hulaCashLabels).every(key => Number.isSafeInteger(game[key]) && game[key] >= 0 && game[key] <= 1000000000);
 }
 
-function currentHula() {
-  const game = {
-    start: byId('hula-start').value, end: byId('hula-end').value,
-    names: hulaNames.value.split(/[,，·、\n]+/u).map(name => name.trim()).filter(Boolean),
-  };
-  for (const key of Object.keys(hulaCashLabels)) {
-    const input = byId('hula-' + key);
-    game[key] = input.value === '' && !input.required ? 0 : input.valueAsNumber;
-  }
-  return game;
+function validHulaNet(value) {
+  return Number.isSafeInteger(value) && Math.abs(value) <= 1000000000;
+}
+
+function enteredHulaNet() {
+  const input = hulaAmount.value.normalize('NFKC').replace('−', '-').trim();
+  if (!/^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)\s*원?$/u.test(input)) return null;
+  const amount = Number(input.replace(/[\s,원]/gu, ''));
+  return validHulaNet(amount) ? amount : null;
 }
 
 function hulaTimeText(minutes) {
@@ -4088,15 +4068,10 @@ function hulaResultText(net) {
 }
 
 function updateHulaPreview() {
-  const game = currentHula();
+  const total = enteredHulaNet();
   const preview = byId('hula-preview');
-  const duration = game.start && game.end ? hulaDuration(game.start, game.end) : 0;
-  const total = hulaNet(game);
-  const showNet = Number.isFinite(total) &&
-    Object.keys(hulaCashLabels).every(key => byId('hula-' + key).validity.valid);
-  preview.textContent = [duration ? '게임 시간 ' + hulaTimeText(duration) +
-    (game.end < game.start ? ' (다음 날 종료)' : '') : '', showNet ? hulaResultText(total) : ''].filter(Boolean).join(' · ');
-  hulaResult(preview, showNet ? total : 0);
+  preview.textContent = total === null ? '' : hulaResultText(total);
+  hulaResult(preview, total ?? 0);
 }
 
 function setHulaEditor(record) {
@@ -4104,20 +4079,15 @@ function setHulaEditor(record) {
   hulaForm.reset();
   const game = record?.hula;
   hulaDate.value = record?.date ?? todayDate();
-  byId('hula-start').value = game?.start ?? '';
-  byId('hula-end').value = game?.end ?? '';
-  hulaCount.value = game?.names.length ?? '';
-  hulaNames.value = game?.names.join(', ') ?? '';
-  hulaMemo.value = record?.memo ?? '';
-  for (const key of Object.keys(hulaCashLabels)) byId('hula-' + key).value = game?.[key] ?? '';
+  hulaAmount.value = validHula(game) ? hulaNet(game) : '';
   byId('hula-title').textContent = record ? '훌라 게임 수정' : '게임 기록';
   byId('hula-cancel').hidden = !record;
   updateHulaPreview();
 }
 
 function openHulaEditor(record) {
-  if (voiceInput?.button === hulaVoice || byId('hula-save').disabled) {
-    report('훌라 음성 입력이나 저장을 마친 뒤 수정해 주세요.');
+  if (byId('hula-save').disabled) {
+    report('저장을 마친 뒤 수정해 주세요.');
     return;
   }
   openAppScreen('hula');
@@ -4133,6 +4103,7 @@ function hulaRecordDetails(game) {
   result.textContent = hulaResultText(net);
   hulaResult(result, net);
   block.append(result);
+  if (!game.start || !game.end || !game.names) return block;
   const lines = [
     game.start + '–' + game.end + (game.end < game.start ? ' (다음 날 종료)' : '') +
       ' · ' + hulaTimeText(hulaDuration(game.start, game.end)),
@@ -4157,15 +4128,19 @@ function hulaSummary(title, records) {
   let profit = 0;
   let loss = 0;
   let minutes = 0;
+  let timedNet = 0;
   for (const {hula} of records) {
     const net = hulaNet(hula);
     if (net > 0) { wins++; profit += net; }
     if (net < 0) { losses++; loss -= net; }
-    minutes += hulaDuration(hula.start, hula.end);
+    if (hula.start && hula.end) {
+      minutes += hulaDuration(hula.start, hula.end);
+      timedNet += net;
+    }
   }
   const net = profit - loss;
   const rate = records.length ? new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 1}).format(wins / records.length * 100) : '0';
-  const average = minutes ? Math.round(net * 60 / minutes) : 0;
+  const average = minutes ? Math.round(timedNet * 60 / minutes) : 0;
   const lines = [
     ['게임 ' + records.length + '회 · 승리 ' + wins + '회 · 패배 ' + losses + '회 · 본전 ' +
       (records.length - wins - losses) + '회', 0],
@@ -4187,6 +4162,7 @@ function hulaSummary(title, records) {
 
 function renderHula(records) {
   hulaRecords = records.filter(record => validHula(record.hula));
+  renderHulaPeriodTotals();
   const today = todayDate();
   const month = hulaMonth.value || today.slice(0, 7);
   const year = hulaYear.value || today.slice(0, 4);
@@ -4195,84 +4171,60 @@ function renderHula(records) {
     hulaSummary(year + '년', hulaRecords.filter(record => record.date.slice(0, 4) === year)));
 }
 
-function fillHulaFromVoice(text) {
-  const spoken = text.normalize('NFKC');
-  const count = /(?<!\d)(\d{1,2})\s*명/.exec(spoken)?.[1];
-  if (count) hulaCount.value = count;
-  const names = /참석자\s*[:：]?\s*([^.;!?]+?)(?=\s*(?:시작|종료|보유\s*현금|남은\s*현금|추가\s*현금|식사비)|[.;!?]|$)/u.exec(spoken);
-  if (names) {
-    hulaNames.value = names[1].trim().replace(/[,\s]+$/u, '').replace(/\s+그리고\s+/g, ', ');
-    if (!count) hulaCount.value = currentHula().names.length;
+function renderHulaPeriodTotals() {
+  const day = hulaDate.value || todayDate();
+  const month = day.slice(0, 7);
+  const sum = predicate => hulaRecords.reduce((total, record) => total +
+    (predicate(record.date) ? hulaNet(record.hula) : 0), 0);
+  const target = byId('hula-period-totals');
+  target.replaceChildren();
+  for (const [label, amount] of [[day + ' 일별 손익', sum(date => date === day)],
+    [month + ' 월별 손익', sum(date => date.startsWith(month))]]) {
+    const line = document.createElement('p');
+    line.textContent = label + ' · ' + moneyText(amount);
+    hulaResult(line, amount);
+    target.append(line);
   }
-  const date = /(?<!\d)(\d{4})\s*(?:[-./]|년)\s*(\d{1,2})\s*(?:[-./]|월)\s*(\d{1,2})(?!\d)/u.exec(spoken);
-  if (date) {
-    const value = date[1] + '-' + date[2].padStart(2, '0') + '-' + date[3].padStart(2, '0');
-    if (validScheduleDate(value)) hulaDate.value = value;
-  }
-  for (const [key, label] of [['start', '시작'], ['end', '종료']]) {
-    const match = new RegExp(label + '\\s*[:：]?\\s*(?:(오전|오후)\\s*)?(\\d{1,2})(?:\\s*[:시]\\s*(\\d{1,2})?)').exec(spoken);
-    if (!match) continue;
-    const hour = match[1] ? Number(match[2]) % 12 + (match[1] === '오후' ? 12 : 0) : Number(match[2]);
-    const minute = Number(match[3] ?? 0);
-    if (hour < 24 && minute < 60) byId('hula-' + key).value = String(hour).padStart(2, '0') + ':' + String(minute).padStart(2, '0');
-  }
-  const labels = {
-    opening: '시작\\s*(?:전\\s*)?(?:보유\\s*)?현금|보유\\s*현금',
-    closing: '(?:종료\\s*(?:후\\s*)?)?남은\\s*현금|종료\\s*현금',
-    added: '추가(?:로\\s*가져온)?\\s*현금',
-    cashExpense: '현금\\s*(?:별도\\s*지출|식사비)',
-    otherExpense: '(?:카드|계좌이체)\\s*(?:별도\\s*지출|식사비)',
-  };
-  for (const [key, label] of Object.entries(labels)) {
-    const match = new RegExp('(?:' + label + ')\\s*[:：]?\\s*([\\d,영공일이삼사오육칠팔구천백십억만\\s]+)원').exec(spoken);
-    if (!match) continue;
-    const amount = parseWon(match[1]);
-    if (Number.isSafeInteger(amount) && amount >= 0 && amount <= 1000000000) byId('hula-' + key).value = amount;
-  }
-  updateHulaPreview();
-  hulaVoiceStatus.textContent = '인식한 항목을 채웠습니다. 시간과 현금 내역을 확인한 후 저장하세요.';
 }
 
 function initializeHula() {
-  for (const [key, label] of Object.entries(hulaCashLabels)) {
-    const input = golfField('hula-' + key, label + ' (원)', 'number', byId('hula-cash'));
-    input.required = key === 'opening' || key === 'closing';
-  }
   hulaMonth.value = todayDate().slice(0, 7);
   hulaYear.value = todayDate().slice(0, 4);
   setHulaEditor();
 }
 
 hulaForm.addEventListener('input', updateHulaPreview);
+hulaDate.addEventListener('input', renderHulaPeriodTotals);
 hulaMonth.onchange = hulaYear.oninput = () => renderHula(hulaRecords);
-hulaVoice.onclick = () => toggleVoice(hulaVoice, hulaMemo, hulaVoiceStatus);
-byId('hula-cancel').onclick = () => {
-  if (voiceInput?.button !== hulaVoice) setHulaEditor();
-};
+byId('hula-cancel').onclick = () => { setHulaEditor(); renderHulaPeriodTotals(); };
+for (const [id, sign] of [['hula-positive', '+'], ['hula-negative', '-']]) {
+  byId(id).onclick = () => {
+    hulaAmount.value = sign + hulaAmount.value.replace(/^[+−-]/u, '');
+    hulaAmount.focus();
+    updateHulaPreview();
+  };
+}
 
 hulaForm.onsubmit = async event => {
   event.preventDefault();
-  if (voiceInput?.button === hulaVoice) {
-    hulaStatus.textContent = '음성 입력을 종료한 뒤 저장해 주세요.';
-    return;
-  }
   const button = byId('hula-save');
   if (button.disabled) return;
-  const hula = currentHula();
-  if (!validScheduleDate(hulaDate.value) || !validHula(hula) || hulaCount.valueAsNumber !== hula.names.length) {
-    hulaStatus.textContent = '참석자 수와 이름이 일치하는지, 시작·종료 시간이 서로 다른지, 현금 금액이 올바른지 확인해 주세요.';
+  const net = enteredHulaNet();
+  if (!validScheduleDate(hulaDate.value) || net === null) {
+    hulaStatus.textContent = '게임 날짜와 손익 금액을 확인해 주세요.';
     return;
   }
   const editing = hulaEditingId;
-  const draft = {id: editing ?? newId(), date: hulaDate.value, category: '훌라', memo: hulaMemo.value.trim(), hula};
+  const draft = {id: editing ?? newId(), date: hulaDate.value, category: '훌라', memo: '전투 훌라', hula: {net}};
   button.disabled = true;
   try {
     await withRecords(records => {
       if (editing) {
         const index = records.findIndex(record => record.id === editing);
         if (index === -1) throw new Error('이미 삭제된 게임입니다.');
-        records[index] = withRecordTimes({...records[index], ...draft}, undefined, false);
-        delete records[index].receiptAmount;
+        const original = records[index];
+        records[index] = {...original, date: draft.date,
+          hula: original.hula && net === hulaNet(original.hula) ? original.hula : {...original.hula, net}};
         if (editingId === editing) setEditor();
       } else {
         records.unshift(newTimedRecord(draft));
@@ -4281,6 +4233,7 @@ hulaForm.onsubmit = async event => {
       hulaMonth.value = draft.date.slice(0, 7);
       hulaYear.value = draft.date.slice(0, 4);
       setHulaEditor();
+      hulaDate.value = draft.date;
       render(records);
     });
     hulaStatus.textContent = '훌라 게임을 저장했습니다.';
@@ -5484,7 +5437,7 @@ function normalizedSearch(value) {
 function recordSearchText(record) {
   const {golf, hula, cardUse, vehicle, farm, fitness} = record;
   return normalizedSearch([record.category, compactRecordText(record), record.memo, golf?.players.map(p => p.name).join(' '),
-    hula?.names.join(' '), cardUse?.name, cardSettings.find(card => card.id === cardUse?.id)?.name,
+    hula?.names?.join(' '), cardUse?.name, cardSettings.find(card => card.id === cardUse?.id)?.name,
     cardUse?.merchant, cardUse?.purpose, cardUse?.people, cardUse?.collection?.map(person => person.name).join(' '), vehicle?.from, vehicle?.to, vehicle?.purpose,
     farm?.purpose, farm?.task, farm?.next, fitness?.type].filter(Boolean).join(' '));
 }
