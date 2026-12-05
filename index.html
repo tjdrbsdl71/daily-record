@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-03-hospital-appointments">
+<meta name="app-revision" content="2026-12-05-shared-record-date">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -1223,6 +1223,7 @@ let voiceInput = null;
 let categoryOverride = false;
 const filterDate = byId('filter-date');
 const recordTimeField = byId('record-time');
+let selectedRecordDay = '';
 let followRecordToday = true;
 let editorSaving = false;
 let editorBaseline = '';
@@ -1648,9 +1649,9 @@ function setEditor(record) {
   editingReceipt = Number.isSafeInteger(record?.receiptAmount) && record.receiptAmount > 0 ? record : null;
   form.reset();
   resetFoodPhoto(record);
-  date.value = record?.date ?? todayDate();
+  date.value = record?.date ?? selectedRecordDay ?? todayDate();
+  if (!date.value) date.value = todayDate();
   recordTimeField.value = record?.time ?? '';
-  suggestedEntryTime = '';
   const names = [...new Set([...categories.filter(name => record || !['보험', '병원·보험'].includes(name)), ...(record ? [record.category] : [])])];
   setCategories(category, names, record?.category ?? '일상');
   categoryOverride = Boolean(record);
@@ -1876,7 +1877,7 @@ function renderRecordArticle(record, amounts) {
   const actual = recordClockLabel(record);
   cardLines(article, [
     '발생 시각 ' + (record.date || '날짜 미확인') + ' · ' +
-      (actual ? actual + ' KST' : '시각 미확인'),
+      (actual ? actual + ' KST' : '시간 미지정'),
     '입력 시각 ' + (entered ? entered.day + ' ' + entered.time + ' KST' : '날짜·시각 미확인'),
   ]);
   const energy = displayedRecordEnergy(record);
@@ -1930,8 +1931,7 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
   if (categoryWasChosen) draft.categoryManual = true;
   const spokenDay = kstStamp(startedAt).day;
   const parsedInputTime = memoClock(fromVoice ? rawSpeech : draft.memo);
-  const defaultTime = suggestedEntryTime && recordTimeField.value === suggestedEntryTime;
-  const selectedTime = defaultTime && parsedInputTime ? '' : recordTimeField.value;
+  const selectedTime = recordTimeField.value;
   if (recordTimeField.validity.patternMismatch && normalizedClock(recordTimeField.value) === '') {
     report('시간을 24시간제로 입력해 주세요. 예: 1830 또는 18:30', true);
     recordTimeField.focus();
@@ -2130,7 +2130,8 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
           delete updated.timeManual;
         }
         if (!draft.categoryManual) delete updated.categoryManual;
-        records[index] = withRecordTimes(placeFutureDiaryNote(updated), undefined, false);
+        const keepPriorClock = !changedPicker && memoClock(updated.memo) === memoClock(original.memo);
+        records[index] = withRecordTimes(placeFutureDiaryNote(updated), undefined, keepPriorClock);
       } else {
         for (const item of pending) withWorkoutCalories(item, records);
         records.unshift(...pending.map(item => {
@@ -2179,7 +2180,6 @@ byId('cancel-edit').onclick = () => {
     return;
   }
   setEditor();
-  if (activeAppScreen === 'entry') setEntryTimeDefault();
   report('수정을 취소했습니다.');
 };
 
@@ -3255,17 +3255,11 @@ function refresh() {
   withRecords(records => render(fillWeekdayBreakfasts(records))).catch(error => report(error.message, true));
 }
 
-filterDate.addEventListener('change', () => {
-  followRecordToday = !filterDate.value || filterDate.value === todayDate();
-  if (!filterDate.value) filterDate.value = todayDate();
-  refresh();
-});
+filterDate.addEventListener('change', () => selectRecordDay(filterDate.value));
 filterCategory.addEventListener('change', refresh);
 byId('clear-filters').onclick = () => {
-  followRecordToday = true;
-  filterDate.value = todayDate();
   filterCategory.value = '';
-  refresh();
+  selectRecordDay(todayDate());
 };
 
 window.addEventListener('storage', event => {
@@ -6073,7 +6067,6 @@ const oldAnchors = {'calendar-heading': 'calendar', 'weight-heading': 'stats', '
   'unified-heading': 'stats'};
 const layoutListScreens = ['finance', 'fitness', 'meals', 'health', 'golf', 'hula', 'vehicle', 'farm', 'gatherings'];
 let activeAppScreen = 'home';
-let suggestedEntryTime = '';
 let layoutReady = false;
 let lastHomeDate = '';
 
@@ -6101,7 +6094,6 @@ function displayAppScreen(name, focus = true) {
   for (const [key, screen] of Object.entries(appScreens)) screen.hidden = name !== key;
   updateQuickSelection();
   if (name === 'home') renderHomeToday();
-  if (name === 'entry' && !editingId && !hasEntryDraft() && byId('entry-save-result').hidden) setEntryTimeDefault();
   if (name === 'familyFinance') renderFamilyFinance();
   if (name === 'stats') {
     if (byId('unified-stats').open) renderUnifiedStats();
@@ -6243,7 +6235,7 @@ function renderHomeToday() {
 function refreshHomeDate() {
   if (todayDate() !== lastHomeDate) {
     if (new Date(todayDate() + 'T12:00:00Z').getUTCDay() === 0) byId('weight-review').open = true;
-    if (followRecordToday) filterDate.value = todayDate();
+    if (followRecordToday) selectRecordDay(todayDate(), false);
     renderHomeToday();
     refresh();
   } else if (breakfastBackfillRange()) refresh();
@@ -6267,14 +6259,15 @@ function renderEntryTimestamp() {
   else output.removeAttribute('datetime');
 }
 
-function setEntryTimeDefault(now = new Date()) {
-  const interval = 30 * 60000;
-  // Round Korean clock minutes, leaving exact hour and half-hour minutes alone.
-  const minute = Math.floor(now.getTime() / 60000) * 60000;
-  const stamp = kstStamp(new Date(Math.ceil(minute / interval) * interval));
-  date.value = stamp.day;
-  recordTimeField.value = suggestedEntryTime = stamp.time;
-  renderEntryTimestamp();
+function selectRecordDay(day, refreshRecords = true) {
+  selectedRecordDay = validScheduleDate(day) ? day : todayDate();
+  followRecordToday = selectedRecordDay === todayDate();
+  byId('home-record-date').value = filterDate.value = selectedRecordDay;
+  if (!editingId) {
+    date.value = selectedRecordDay;
+    renderEntryTimestamp();
+  }
+  if (refreshRecords) refresh();
 }
 
 function startLayoutEntry(kind, focusText = true) {
@@ -6283,7 +6276,6 @@ function startLayoutEntry(kind, focusText = true) {
   const hasDraft = hasEntryDraft();
   if (!editingId && !hasDraft && voiceInput?.button !== voice) {
     setEditor();
-    setEntryTimeDefault();
   }
   if (!editingId && !hasDraft && kind && voiceInput?.button !== voice) {
     if (kind === '운동') {
@@ -6605,7 +6597,7 @@ function recordClock(record) {
 }
 
 function recordClockLabel(record) {
-  const start = recordClock(record);
+  const start = recordListClock(record);
   if (!start) return '';
   const structured = normalizedClock(record.golf?.end) || normalizedClock(record.hula?.end) ||
     normalizedClock(record.vehicle?.times?.at(-1)) || normalizedClock(record.farm?.home);
@@ -6621,8 +6613,7 @@ function newTimedRecord(record, savedAt = new Date()) {
   const {time, ...data} = record;
   const activity = activityClock(record);
   const meal = mealSlotDetails(record);
-  const fallback = record.category !== '일정' && !record.diaryAppointment && !record.referenceOnly ? kstStamp(savedAt).time : '';
-  const saved = withRecordTimes({...data, ...(activity ? {time: activity} : fallback ? {eventTime: fallback} : {}),
+  const saved = withRecordTimes({...data, ...(activity ? {time: activity} : {}),
     savedAt: savedAt.toISOString()}, savedAt);
   if (meal?.brief) saved.basicMealCalories = mealDefaults()[meal.slot];
   if (record.category === '식사' && !record.foodItems) saved.mealEstimateVersion = 3;
@@ -6635,9 +6626,7 @@ function recordInputInstant(record) {
 
 function withRecordTimes(record, input = recordInputInstant(record), preserveEventTime = true) {
   const createdAt = input?.toISOString();
-  const inputTime = input && record.category !== '일정' && !record.diaryAppointment && !record.referenceOnly
-    ? kstStamp(input).time : '';
-  const eventTime = (preserveEventTime ? recordClock(record) : activityClock(record) || inputTime) || undefined;
+  const eventTime = (preserveEventTime ? recordClock(record) : activityClock(record)) || undefined;
   if (record.createdAt === createdAt && record.eventTime === eventTime) return record;
   const result = {...record};
   if (createdAt) result.createdAt = createdAt;
@@ -6659,16 +6648,18 @@ function recordSavedStamp(record) {
 }
 
 function recordListClock(record) {
-  const entered = recordSavedStamp(record)?.time || '';
-  if (record.diaryAppointment?.date > record.date) return entered;
-  return recordClock(record) || entered;
+  if (record.diaryAppointment?.date > record.date) return '';
+  const actual = activityClock(record);
+  if (actual) return actual;
+  const stored = normalizedClock(record.eventTime);
+  return stored && stored !== recordSavedStamp(record)?.time ? stored : '';
 }
 
 function recordDisplayStamp(record, timeOnly = false) {
-  const time = recordListClock(record);
+  const time = recordListClock(record) || '시간 미지정';
   if (timeOnly) return time;
   const date = record.date ? record.date.slice(5).replace('-', '.') : '날짜 미확인';
-  return time ? date + ' ' + time : date;
+  return date + ' ' + time;
 }
 
 function recordOrder(a, b) {
@@ -6801,12 +6792,9 @@ function renderCompactRecords(target, records, empty, showDates = false, limit =
   }
 }
 
-let homeRecordFollowsToday = true;
 function renderTodayRecords() {
-  const picker = byId('home-record-date');
   const today = todayDate();
-  if (homeRecordFollowsToday || !picker.value) picker.value = today;
-  const day = picker.value;
+  const day = selectedRecordDay || today;
   byId('home-record-label').textContent = day === today ? '오늘 기록' : day + ' 기록';
   const records = unifiedRecords.filter(record => record.date === day && !recordEnergy.get(record.id)?.replacedBreakfast);
   const defaultBreakfast = byId('home-default-breakfast');
@@ -6879,19 +6867,8 @@ function renderHomeTotals() {
   }
 }
 
-function moveHomeDate(offset) {
-  const picker = byId('home-record-date');
-  const day = new Date((picker.value || todayDate()) + 'T12:00:00');
-  day.setDate(day.getDate() + offset);
-  picker.value = todayDate(day);
-  picker.dispatchEvent(new Event('change'));
-}
-
 function moveRecordDay(offset) {
-  const day = new Date((filterDate.value || todayDate()) + 'T12:00:00');
-  day.setDate(day.getDate() + offset);
-  filterDate.value = todayDate(day);
-  filterDate.dispatchEvent(new Event('change'));
+  selectRecordDay(offsetDay(selectedRecordDay || todayDate(), offset));
 }
 
 function golfSettlementTotals(golf, cash) {
@@ -7039,7 +7016,7 @@ function completedActivities(month) {
     const activity = pastActivity(record);
     if (!activity) continue;
     const items = byDay.get(record.date) ?? [];
-    items.push({...activity, time: recordClock(record), records: [record]});
+    items.push({...activity, time: recordListClock(record), records: [record]});
     byDay.set(record.date, items);
   }
   for (const [date, items] of byDay) {
@@ -7129,11 +7106,9 @@ function showEntrySaveResult(records, duplicateWarning = false) {
   byId('entry-save-view').onclick = () => {
     const dates = records.map(record => record.date).filter(Boolean).sort();
     if (dates.length && dates[0] === dates.at(-1)) {
-      filterDate.value = dates[0];
       filterCategory.value = '';
-      followRecordToday = dates[0] === todayDate();
+      selectRecordDay(dates[0]);
       openAppScreen('search');
-      refresh();
     } else {
       openUnifiedDetails('', dates[0] || '', dates.at(-1) || '');
     }
@@ -7178,8 +7153,11 @@ function initializeLayout() {
   appScreens.voice.append(byId('entry-voice-controls'));
   appScreens.familyFinance.append(byId('family-finance-section'));
   date.addEventListener('input', renderEntryTimestamp);
-  recordTimeField.addEventListener('input', () => { suggestedEntryTime = ''; renderEntryTimestamp(); });
-  recordTimeField.addEventListener('change', () => { suggestedEntryTime = ''; renderEntryTimestamp(); });
+  date.addEventListener('change', () => {
+    if (validScheduleDate(date.value)) selectRecordDay(date.value);
+  });
+  recordTimeField.addEventListener('input', renderEntryTimestamp);
+  recordTimeField.addEventListener('change', renderEntryTimestamp);
   const receiptPanel = managementTools('영수증 촬영·입력', byId('receipt-section'));
   receiptPanel.id = 'entry-receipt-tools';
   appScreens.entry.append(byId('entry-save-result'), receiptPanel, byId('editor-section'));
@@ -7256,27 +7234,18 @@ function initializeLayout() {
   attachHalfHourPicker(recordTimeField, 'record-half-hour');
   attachHalfHourPicker(byId('schedule-golf-time'), 'schedule-half-hour');
   byId('app-total-date').onchange = refresh;
-  filterDate.value = todayDate();
+  selectRecordDay(todayDate(), false);
   byId('record-prev-day').onclick = () => moveRecordDay(-1);
   byId('record-next-day').onclick = () => moveRecordDay(1);
   for (const button of document.querySelectorAll('[data-app-route]')) {
     button.onclick = () => openAppScreen(button.dataset.appRoute);
   }
-  byId('home-record-prev').onclick = () => moveHomeDate(-1);
-  byId('home-record-next').onclick = () => moveHomeDate(1);
-  byId('home-record-date').onchange = () => {
-    homeRecordFollowsToday = byId('home-record-date').value === todayDate();
-    renderTodayRecords();
-  };
-  byId('home-record-today').onclick = () => {
-    homeRecordFollowsToday = true;
-    renderTodayRecords();
-  };
+  byId('home-record-prev').onclick = () => moveRecordDay(-1);
+  byId('home-record-next').onclick = () => moveRecordDay(1);
+  byId('home-record-date').onchange = event => selectRecordDay(event.currentTarget.value);
+  byId('home-record-today').onclick = () => selectRecordDay(todayDate());
   byId('home-record-all').onclick = () => {
-    const day = byId('home-record-date').value || todayDate();
-    filterDate.value = day;
     filterCategory.value = '';
-    followRecordToday = day === todayDate();
     openAppScreen('search');
     refresh();
   };
