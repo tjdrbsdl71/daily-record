@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-06-card-shorthand">
+<meta name="app-revision" content="2026-12-06-home-schedule-actions">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -247,8 +247,8 @@ main{box-sizing:border-box;height:100vh;height:100dvh;display:flex;flex-directio
 #home-totals dl>div{flex-wrap:wrap}
 #home-totals .negative{color:#a51e23}
 #weight-review-chart{height:85px;width:100%;display:block}
-#home-week{margin:2px 0 0;border-top:1px solid var(--app-border)}
-#home-week>summary{min-height:40px;line-height:40px;cursor:pointer;font-size:.85rem;font-weight:700;color:#19497e}
+.home-schedule-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:2px 0 0}
+.home-schedule-actions button{width:100%;min-width:0;min-height:36px;margin:0;padding:4px;font-size:.85rem;line-height:1.2}
 #home-week-list h3{margin:6px 0 2px;font-size:0.9rem}
 #home-week-list ul{margin:0 0 6px;padding-left:1.2em}
 #home-week-list li{overflow-wrap:anywhere}
@@ -446,8 +446,11 @@ input[data-clock]{font-size:16px;min-width:0}
 <ul id="app-today-list" aria-label="오늘 일정 상세"></ul>
 <button class="home-chevron" type="button" data-app-route="calendar">월간 달력 ›</button>
 </details>
-<details id="home-week"><summary>일주일 일정 보기</summary><div id="home-week-list"></div></details>
-<div class="inline-actions"><button id="home-add-plan" type="button">＋ 일정 계획</button></div>
+<div class="home-schedule-actions">
+<button id="home-week-toggle" type="button" aria-expanded="false" aria-controls="home-week-list">일주일 일정 보기</button>
+<button id="home-add-plan" type="button">＋ 일정 계획</button>
+</div>
+<div id="home-week-list" hidden></div>
 </section>
 <section id="home-calories" aria-labelledby="home-calories-heading">
 <div class="home-calories-header">
@@ -7707,8 +7710,12 @@ function initializeLayout() {
     openAppScreen('search');
     refresh();
   };
-  byId('home-week').ontoggle = event => {
-    event.currentTarget.querySelector('summary').textContent = event.currentTarget.open ? '일주일 일정 접기' : '일주일 일정 보기';
+  byId('home-week-toggle').onclick = event => {
+    const button = event.currentTarget;
+    const list = byId('home-week-list');
+    list.hidden = !list.hidden;
+    button.setAttribute('aria-expanded', String(!list.hidden));
+    button.textContent = list.hidden ? '일주일 일정 보기' : '일주일 일정 접기';
   };
   byId('app-back-home').onclick = () => openAppScreen('home');
   byId('app-write').onclick = () => {
