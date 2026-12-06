@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-06-entry-order">
+<meta name="app-revision" content="2026-12-06-record-links">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -6652,7 +6652,7 @@ function batchGameAmount(text) {
 function batchImportRows(text, today) {
   const rows = [];
   let day = selectedRecordDay || today;
-  for (const source of text.split(/\r?\n/u)) {
+  for (const [lineIndex, source] of text.split(/\r?\n/u).entries()) {
     const line = source.trim().replace(/^(?:[-*•]\s+|\d+[.)]\s+)/u, '').trim();
     if (!line || /^(?:```\w*|---+)$/u.test(line)) continue;
     const timestamp = /^\[?(?:대화\s*시각\s*[:：]\s*)?(\d{4}[-./]\d{1,2}[-./]\d{1,2})[T\s]+([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?\]?(?:\s*[·|]\s*|\s+)/u.exec(line);
@@ -6667,7 +6667,7 @@ function batchImportRows(text, today) {
       const candidate = [year, month.padStart(2, '0'), date.padStart(2, '0')].join('-');
       body = input.slice(explicitDay[0].length).trim();
       if (!validScheduleDate(candidate)) {
-        rows.push({line, error: '날짜를 확인해 주세요.'});
+        rows.push({lineIndex, line, error: '날짜를 확인해 주세요.'});
         continue;
       }
       if (!body) {
@@ -6682,7 +6682,7 @@ function batchImportRows(text, today) {
     const explicitPlan = /^일정\s*[:：]?\s+/u.test(body);
     body = body.replace(/^일정\s*[:：]?\s+/u, '');
     if (!body) {
-      rows.push({line, error: '내용을 입력해 주세요.'});
+      rows.push({lineIndex, line, error: '내용을 입력해 주세요.'});
       continue;
     }
     const draft = {...speechActivity(body, fallback, today), time: leadingTime?.time ?? memoClock(body)};
@@ -6694,11 +6694,11 @@ function batchImportRows(text, today) {
     if (explicitPlan) draft.category = '일정';
     const appointment = plannedDiaryAppointment(draft, today);
     if (appointment) {
-      rows.push({line, draft: placeFutureDiaryNote({...draft, category: '일정', diaryAppointment: appointment}, today)});
+      rows.push({lineIndex, line, draft: placeFutureDiaryNote({...draft, category: '일정', diaryAppointment: appointment}, today)});
       continue;
     }
     if (draft.category === '일정' || draft.date > today) {
-      rows.push({line, error: '예정 날짜와 일정 내용을 확인해 주세요. 예정 항목은 “일정 제목”으로 입력할 수 있습니다.'});
+      rows.push({lineIndex, line, error: '예정 날짜와 일정 내용을 확인해 주세요. 예정 항목은 “일정 제목”으로 입력할 수 있습니다.'});
       continue;
     }
     const game = /훌라/u.test(body) ? '훌라' :
@@ -6706,7 +6706,7 @@ function batchImportRows(text, today) {
     const net = batchGameAmount(body);
     if (game && draft.category !== '지출' && (game === '훌라' || net !== null || /손익|내기|수익|손실/u.test(body))) {
       if (net === null || !validHulaNet(net)) {
-        rows.push({line, error: '게임 손익을 +50000원 또는 -50000원처럼 입력해 주세요.'});
+        rows.push({lineIndex, line, error: '게임 손익을 +50000원 또는 -50000원처럼 입력해 주세요.'});
         continue;
       }
       const {fitness, ...result} = draft;
@@ -6716,9 +6716,9 @@ function batchImportRows(text, today) {
       if (game === '필드골프' && !golfBetResult(body)) {
         result.memo = body + ' · ' + moneyText(Math.abs(net)) + (net < 0 ? ' 잃음' : ' 땄음');
       }
-      rows.push({line, draft: result});
+      rows.push({lineIndex, line, draft: result});
       if (game !== '훌라' && fitness?.minutes) {
-        rows.push({line, draft: {...draft, category: '운동', memo: game + ' ' + fitness.minutes + '분'}});
+        rows.push({lineIndex, line, draft: {...draft, category: '운동', memo: game + ' ' + fitness.minutes + '분'}});
       }
       continue;
     }
@@ -6727,7 +6727,7 @@ function batchImportRows(text, today) {
       if (draft.fitness.type === '실내자전거') draft.fitness.resistance ??= 8;
     }
     autoCardPayment(draft);
-    rows.push({line, draft});
+    rows.push({lineIndex, line, draft});
   }
   return rows;
 }
@@ -6781,6 +6781,7 @@ function setupBatchImport() {
   const results = byId('batch-results');
   const status = byId('batch-status');
   let selection = [];
+  let previewRows = [];
   input.oninput = () => {
     selection = [];
     results.replaceChildren();
@@ -6795,13 +6796,15 @@ function setupBatchImport() {
     try {
       const today = todayDate();
       const rows = batchImportRows(input.value, today);
+      previewRows = rows;
       if (!rows.length || rows.length > 100) {
         status.textContent = '한 번에 1~100건을 붙여 넣어 주세요.';
         return;
       }
       const records = await withRecords(current => [...current]);
       const schedules = readSchedule().events;
-      for (const {line, draft, error} of rows) {
+      for (const candidate of rows) {
+        const {line, draft, error} = candidate;
         const row = document.createElement('p');
         if (!draft) row.textContent = line + ' · ' + error;
         else {
@@ -6816,7 +6819,7 @@ function setupBatchImport() {
           box.disabled = Boolean(duplicate && duplicate !== batchSimilarEnergy);
           label.append(box, ' ' + [day, time, categoryLabel(draft.category), draft.diaryAppointment?.title ?? draft.memo, duplicate].filter(Boolean).join(' · '));
           row.append(label);
-          selection.push({box, draft, line, duplicate});
+          selection.push({box, candidate, duplicate});
           if (!duplicate) records.push(draft);
         }
         results.append(row);
@@ -6834,30 +6837,55 @@ function setupBatchImport() {
     save.disabled = input.disabled = preview.disabled = true;
     try {
       const selected = selection.filter(({box}) => box.checked);
-      const {added, skipped} = await withRecords(records => {
+      const {added, saved, skipped, updated} = await withRecords(records => {
         const savedAt = new Date();
         const schedules = readSchedule().events;
         const added = [];
-        const skipped = [];
-        for (const {draft, line, duplicate} of selected) {
+        const saved = new Set();
+        let skipped = 0;
+        for (const {candidate, duplicate} of selected) {
+          const {draft} = candidate;
           const warning = batchDuplicate(draft, [...records, ...added], schedules);
           if (warning && (warning !== duplicate || warning !== batchSimilarEnergy)) {
-            skipped.push(line);
+            skipped++;
             continue;
           }
           withWorkoutCalories(draft, [...added, ...records]);
           added.push(newTimedRecord(withEntryTime({...draft, id: newId()}, savedAt, draft.diaryAppointment), savedAt));
+          saved.add(candidate);
         }
-        if (added.length) writeRecords([...added, ...records]);
-        if (added.length) render([...added, ...records]);
-        return {added, skipped};
+        const updated = [...added, ...records];
+        if (added.length) writeRecords(updated);
+        return {added, saved, skipped, updated};
       });
+      if (saved.size === previewRows.length) input.value = '';
+      else if (saved.size) {
+        const consumed = new Set([...saved].map(row => row.lineIndex));
+        const remaining = previewRows.filter(row => !saved.has(row));
+        input.value = input.value.split(/\r?\n/u).flatMap((source, index) => {
+          if (!consumed.has(index)) return [source];
+          return remaining.filter(row => row.lineIndex === index).map(({draft}) => {
+            const time = activityClock(draft);
+            const net = batchGameResult(draft)[1];
+            const content = net === undefined ? draft.memo : draft.category + ' 손익 ' +
+              (net >= 0 ? '+' : '-') + moneyText(Math.abs(net));
+            return [draft.date, time, content].filter(Boolean).join(' ');
+          });
+        }).join('\n');
+      }
       results.replaceChildren();
       selection = [];
-      status.textContent = added.length + '건 저장 완료' + (skipped.length ? ' · 중복 ' + skipped.length + '건 제외' : '');
+      const invalid = previewRows.filter(row => row.error).length;
+      status.textContent = added.length + '건 저장 완료 · 실패 ' + invalid + '건' +
+        (skipped ? ' · 중복 ' + skipped + '건 제외' : '') +
+        (input.value.trim() ? ' · 미저장 내용 유지' : '');
+      if (added.length) {
+        try { render(updated); }
+        catch (error) { report('저장 후 화면 갱신 실패 · ' + error.message, true); }
+      }
 
     } catch (error) {
-      status.textContent = '저장 실패 · ' + error.message;
+      status.textContent = '0건 저장 완료 · 실패 ' + selection.filter(({box}) => box.checked).length + '건 · ' + error.message;
       save.disabled = false;
     } finally {
       input.disabled = preview.disabled = false;
@@ -7295,7 +7323,7 @@ function maybeWarnGolf(event) {
 }
 
 function siblingShopVisit(text) {
-  return /동생(?:이\s*하는|의)?\s*가게(?:에|를)?\s*(?:방문|다녀|들렀|갔|갔다)/u.test(text) &&
+  return /동생(?:이\s*하는|의)?\s*가게(?:에|를)?\s*(?:방문|다녀|들렀|들름|들림|갔|갔다)/u.test(text) &&
     !/예정|계획|가기로|갈\s*(?:거|예정)|방문할|취소|못\s*(?:갔|가)|안\s*(?:갔|가)/u.test(text);
 }
 
@@ -7306,13 +7334,17 @@ function novemberShopVisit(record) {
 
 function pastActivity(record) {
   if (novemberShopVisit(record)) return {label: '동생 가게 방문', kind: 'personal'};
+  if (validCardUse(record.cardUse) || record.receiptAmount || ['식사', '지출', '수입'].includes(record.category)) return null;
   if (validGolf(record.golf) || record.fitness?.type === '스크린골프' && record.fitness.minutes > 0) {
     return {label: '스크린골프', kind: 'golf-plan'};
   }
   if (validHula(record.hula)) return {label: '전투 훌라', kind: 'hula-plan'};
   if (validFarm(record.farm)) {
     if (record.farm.kind === 'visit') return {label: '시골 방문', kind: 'farm-visit'};
-    if (record.farm.done || record.farm.minutes > 0) return {label: '농사 작업', kind: 'farm-work', work: true};
+    if (record.farm.done || record.farm.minutes > 0) {
+      const label = /김장(?!\s*준비)/u.test(record.farm.task ?? '') ? '시골 김장' : '농사 작업';
+      return {label, kind: 'farm-work', work: true};
+    }
     return null;
   }
   const workout = record.category === '운동' && !record.diaryAppointment &&
@@ -7336,7 +7368,12 @@ function pastMemoActivity(record, memo) {
        /^(?:[^\s]+\s*)?(?:병원|의원|치과|보건소)\s*(?:방문|진료|치료|검진)[.!]?$/.test(memo))) {
     return {label: '병원 진료', kind: 'personal'};
   }
-  if (siblingShopVisit(memo)) return {label: '동생 가게 방문', kind: 'personal'};
+  if (siblingShopVisit(memo)) return {label: /들름|들림|들렀/.test(memo) ? '동생 가게 들름' : '동생 가게 방문', kind: 'personal'};
+  const kimchi = /시골\s*(?:에서\s*)?김장/u.test(memo) &&
+    !/준비|재료|구매|결제|식사|먹/u.test(memo);
+  if (kimchi && (actual || /시골\s*김장(?:\s*완료)?[.!]?$/u.test(memo))) {
+    return {label: '시골 김장', kind: 'farm-work', work: true};
+  }
   const rural = /시골|밭|농장|농사/.test(memo);
   const farmVisit = rural && /방문\s*(?:했|함|완료)|다녀|갔|들렀|도착\s*(?:했|함)/.test(memo);
   if ((farmVisit && actual) || (rural && /^(?:시골|농장)\s*방문[.!]?$/.test(memo))) return {label: '시골 방문', kind: 'farm-visit'};
@@ -7397,13 +7434,34 @@ function completedActivities(month) {
       matching[0].records.push(record);
       grouped.add(item);
     }
-    byDay.set(date, items.filter(item => !grouped.has(item)));
+    const unique = new Map();
+    for (const item of items.filter(item => !grouped.has(item)).sort((a, b) =>
+      (a.time || '99:99').localeCompare(b.time || '99:99'))) {
+      const title = activityTitleKey(item.label);
+      const key = /^(?:시골김장|동생가게방문)$/.test(title) ? title :
+        JSON.stringify([title, item.time, voiceMemoKey(item.records[0].memo)]);
+      const existing = unique.get(key);
+      if (existing) existing.records.push(...item.records);
+      else unique.set(key, item);
+    }
+    byDay.set(date, [...unique.values()]);
   }
   return byDay;
 }
 
+function activityTitleKey(title) {
+  const key = scheduleTitleKey(title);
+  if (/^(?:시골)?김장$/.test(key)) return '시골김장';
+  if (/^동생가게(?:들름|들림|방문)$/.test(key)) return '동생가게방문';
+  return key;
+}
+
 function plannedMatch(event, item) {
   if (item.records.some(record => event.diarySource === record.id)) return true;
+  const title = activityTitleKey(item.label);
+  if (/^(?:시골김장|동생가게방문)$/.test(title) &&
+      item.records.some(record => record.date === event.date) && title === activityTitleKey(event.title) &&
+      (!event.time || !item.time || event.time === item.time)) return true;
   if (!event.time || item.time !== event.time || event.kind !== item.kind) return false;
   if (event.kind.endsWith('-plan')) return true;
   return item.records.some(record => scheduleTitleKey(record.memo) === scheduleTitleKey(event.title));
