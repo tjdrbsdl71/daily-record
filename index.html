@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-06-record-links">
+<meta name="app-revision" content="2026-12-06-card-shorthand">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -1450,6 +1450,12 @@ function updateAnalysis() {
   renderCaloriePreview();
   updateEditorSave();
   const preview = byId('amount-preview');
+  const card = !categoryOverride && !exerciseType.value && !bodyWeight.value && cardPaymentFor({memo: text, date: date.value, category: category.value});
+  if (card) {
+    preview.hidden = false;
+    preview.textContent = '카드 사용 · ' + card.name + ' · ' + moneyText(card.amount);
+    return;
+  }
   preview.hidden = !result.income && !result.expense;
   preview.textContent = '추출된 금액 · 수입 ' + moneyText(result.income) + ' / 지출 ' + moneyText(result.expense);
 }
@@ -1636,6 +1642,11 @@ function readRecords() {
       return {...record, category: '방문·이동'};
     }
     return record;
+  }).map(record => {
+    if (record.categoryManual || !['기타', '일상', '지출'].includes(record.category)) return record;
+    const use = cardPaymentFor(record, true);
+    if (!use || records.some(other => sameCardTransaction(record, use, other))) return record;
+    return {...record, cardUse: use, category: '지출'};
   }).map(record => withRecordTimes(placeFutureDiaryNote(record)));
   if (migrated.some((record, index) => record !== records[index])) writeRecords(migrated);
   return migrated;
@@ -1828,7 +1839,7 @@ function renderRecordArticle(record, amounts) {
   const article = document.createElement('article');
   const heading = document.createElement('strong');
   const label = document.createElement('span');
-  label.textContent = categoryLabel(record.category);
+  label.textContent = validCardUse(record.cardUse) ? '카드 사용' : categoryLabel(record.category);
   colorRecordValue(label, record, amounts);
   heading.append(label);
   const content = document.createElement('p');
@@ -2071,6 +2082,7 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
           throw new Error('이미 저장한 음식 사진입니다.');
         }
         return previousId || !records.some(record => {
+          if (item.cardUse && sameCardTransaction(item, item.cardUse, record)) return true;
           if (record.date !== item.date ||
               (record.entryTimeDefault && !activityClock(item) ? '' : activityClock(record)) !== activityClock(item) ||
               (record.golfLink || item.golfLink) && record.golfLink !== item.golfLink) return false;
@@ -4019,7 +4031,8 @@ golfForm.onsubmit = async event => {
       if (editing) {
         const index = records.findIndex(record => record.id === id);
         if (index === -1) throw new Error('이미 삭제된 게임입니다.');
-        records[index] = withRecordTimes({...records[index], ...draft}, undefined, false);
+        const source = records[index];
+        records[index] = withRecordTimes({...source, ...draft, memo: source.cardUse ? source.memo : draft.memo}, undefined);
         delete records[index].receiptAmount;
         if (editingId === id) setEditor();
       } else {
@@ -4541,24 +4554,48 @@ function cardDisplayName(use) {
   return quickCardNames[linkedCardId(use)] ?? use?.name ?? '';
 }
 
-function autoCardPayment(record) {
-  const text = record.memo.normalize('NFKC');
-  if (record.referenceOnly || record.foodItems || record.diaryAppointment || record.golfOutcome || record.hula ||
-      record.fitness || screenGolfContext(text) || fieldGolfContext(text) || /훌라|손익|내기|결제\s*취소|환불|환급|미결제|안\s*샀|안\s*썼|(?:결제|사용)\s*(?:예정|할|안|못)/u.test(text) ||
-      plannedDiaryAppointment(record, todayDate())) return;
-  const names = [...text.matchAll(/(?<![가-힣a-z])(?:KB\s*(?:국민\s*)?카드|국민\s*카드|(?:우리|woori)\s*카드|새마을\s*(?:금고\s*)?(?:체크\s*)?카드|내\s*카드)(?=$|[\s,.:·]|로|로써|에서|에|의|를|가|는)/giu)];
+function cardPaymentFor(record, shorthandOnly = false) {
+  const text = record.memo.normalize('NFKC').trim();
+  if (record.referenceOnly || record.cardUse || record.receiptAmount || record.foodItems || record.diaryAppointment ||
+      record.golf || record.golfOutcome || record.hula || record.vehicle || record.farm || record.insurance ||
+      record.fitness || screenGolfContext(text) || fieldGolfContext(text) ||
+      /훌라|손익|내기|결제\s*취소|환불|환급|미결제|안\s*샀|안\s*썼|(?:결제|사용)\s*(?:예정|할|안|못)/u.test(text) ||
+      plannedDiaryAppointment(record, todayDate())) return null;
+  const names = [...text.matchAll(/(?<![가-힣a-z])(?:KB\s*(?:국민\s*)?카드|국민\s*카드|(?:우리|woori)\s*카드|새마을\s*(?:금고\s*)?(?:체크\s*)?카드|내\s*카드)(?=$|[\s,.:·–—-]|로|로써|에서|에|의|를|가|는)/giu)];
   const ids = new Set(names.map(match => knownCardName(match[0])));
-  if (ids.size !== 1 || !/결제|샀|구매|사용|지출|긁었|쓴|썼/u.test(text)) return;
+  if (ids.size !== 1) return null;
+  const [name] = names;
   const [id] = ids;
   const card = entryCards().find(item => item.id === id);
-  const {expense, income} = analyze(text, '지출');
-  if (!card || income || !expense) return;
-  const merchant = text.replace(names[0][0], '').replace(/(^|\s)(?:에서|으로|로)\s*/u, '$1')
+  const {text: datedBody} = appointmentDate(text, record.date || todayDate(), todayDate());
+  const clock = diaryClock(datedBody);
+  const body = clock?.start === 0 ? datedBody.slice(clock.end).replace(/^에?\s*/u, '') : datedBody;
+  const rest = body.startsWith(name[0]) ? body.slice(name[0].length).replace(/^[\s:：·–—-]+/u, '').trim() : '';
+  const shorthand = /^(.*?)\s*(?:₩\s*([\d,]+)|([\d영공일이삼사오육칠팔구천백십억만][\d,\s영공일이삼사오육칠팔구천백십억만]*?)\s*원)[.!。]?$/u.exec(rest);
+  const shortMerchant = shorthand?.[1].trim();
+  const abbreviated = shortMerchant && !/^(?:로|에서|에|의|를|가|는)(?:\s|$)|한도|잔액|사용\s*합계|누적|받을\s*돈|미수금|예정|결제|사용|구매|지출|₩|\d\s*원/u.test(shortMerchant);
+  if (!abbreviated && (shorthandOnly || !/결제|샀|구매|사용|지출|긁었|쓴|썼/u.test(text))) return null;
+  const {expense, income} = abbreviated
+    ? {expense: parseWon(shorthand[2] ?? shorthand[3]), income: 0} : analyze(text, '지출');
+  if (!card || income || !expense) return null;
+  const merchant = abbreviated ? shortMerchant : text.replace(name[0], '').replace(/(^|\s)(?:에서|으로|로)\s*/u, '$1')
     .replace(/(?:₩\s*)?[\d,영공일이삼사오육칠팔구천백십억만]+(?:\s*[만천])?\s*원/u, '')
-    .replace(/\s*(?:을|를)?\s*(?:결제|구매|사용|지출|샀|긁었|썼).*/u, '').trim() || '사용처 미입력';
-  const use = {id, name: card.name, type: card.type, merchant: merchant.slice(0, 120),
+    .replace(/\s*(?:을|를)?\s*(?:결제|구매|사용|지출|샀|긁었|썼).*/u, '').trim();
+  const use = {id, name: card.name, type: card.type, merchant: (merchant || '사용처 미입력').slice(0, 120),
     amount: expense, purpose: '', people: '', photo: '', onlyCard: false, advance: 0, refund: 0};
-  if (validCardUse(use)) Object.assign(record, {cardUse: use, category: '지출'});
+  return validCardUse(use) ? use : null;
+}
+
+function autoCardPayment(record) {
+  const use = cardPaymentFor(record);
+  if (use) Object.assign(record, {cardUse: use, category: '지출'});
+}
+
+function sameCardTransaction(record, use, other) {
+  const time = activityClock(record);
+  return Boolean(other.id !== record.id && time && other.date === record.date &&
+    activityClock(other) === time && linkedCardId(other.cardUse) === use.id &&
+    other.cardUse.amount === use.amount && voiceMemoKey(other.cardUse.merchant) === voiceMemoKey(use.merchant));
 }
 
 function linkedCardUses(records) {
@@ -4898,7 +4935,8 @@ cardUse.onsubmit = async event => {
       if (editing) {
         const index = records.findIndex(record => record.id === editing);
         if (index === -1) throw new Error('이미 삭제된 기록입니다.');
-        records[index] = withRecordTimes({...records[index], ...draft}, undefined, false);
+        const source = records[index];
+        records[index] = withRecordTimes({...source, ...draft, memo: source.cardUse ? source.memo : draft.memo}, undefined);
         delete records[index].receiptAmount;
         if (editingId === editing) setEditor();
       } else {
@@ -6758,6 +6796,7 @@ function batchDuplicate(draft, records, schedules) {
   const [game, net] = batchGameResult(draft);
   for (const record of records) {
     if (appointment && matchesAppointment(record.diaryAppointment)) return '같은 일정이 이미 있음';
+    if (draft.cardUse && sameCardTransaction(draft, draft.cardUse, record)) return '같은 카드 결제가 이미 있음';
     if (record.date !== draft.date || Boolean(record.diaryAppointment) !== Boolean(appointment)) continue;
     const otherTime = activityClock(record);
     if (time && otherTime && time !== otherTime) continue;
@@ -6817,7 +6856,7 @@ function setupBatchImport() {
           box.type = 'checkbox';
           box.checked = !duplicate;
           box.disabled = Boolean(duplicate && duplicate !== batchSimilarEnergy);
-          label.append(box, ' ' + [day, time, categoryLabel(draft.category), draft.diaryAppointment?.title ?? draft.memo, duplicate].filter(Boolean).join(' · '));
+          label.append(box, ' ' + [day, time, draft.cardUse ? '카드 사용' : categoryLabel(draft.category), draft.diaryAppointment?.title ?? draft.memo, duplicate].filter(Boolean).join(' · '));
           row.append(label);
           selection.push({box, candidate, duplicate});
           if (!duplicate) records.push(draft);
@@ -7060,6 +7099,7 @@ function recordOrder(a, b) {
 }
 
 function compactRecordText(record) {
+  if (validCardUse(record.cardUse)) return cardDisplayName(record.cardUse) + ' · ' + record.cardUse.merchant;
   if (novemberShopVisit(record)) return '동생 가게 방문';
   if (record.category === '지출' && /동생\s*아들|조카/u.test(record.memo) &&
       /동계\s*훈련/u.test(record.memo) && familyAllowance(record.memo)) return '조카 동계훈련 용돈';
@@ -7488,7 +7528,8 @@ function recordSaveMessage(record) {
   const label = purchase && purchase.quantity
     ? '담배 ' + purchase.quantity + purchase.unit + ', ' + moneyText(purchase.cost)
     : compactRecordText(record).slice(0, 65);
-  const category = record.category.endsWith('기록') ? record.category : categoryLabel(record.category) + ' 기록';
+  const category = validCardUse(record.cardUse) ? '카드 사용 기록' :
+    record.category.endsWith('기록') ? record.category : categoryLabel(record.category) + ' 기록';
   return '“' + label + '” 항목을 ' + (purchase ? '지출 기록' : category) + '에 저장했습니다.';
 }
 
