@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-06-card-names">
+<meta name="app-revision" content="2026-12-06-entry-order">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -692,9 +692,9 @@ input[data-clock]{font-size:16px;min-width:0}
 <details><summary>필드골프 기록 보기</summary><div id="field-golf-records"></div></details>
 <p id="golf-streak" role="status" hidden></p>
 </section>
-<details id="batch-import" class="management-tools">
+<details id="batch-import" class="management-tools" open>
 <summary>여러 기록 붙여넣기</summary>
-<p>ChatGPT에서 정리한 기록을 한 줄에 한 건씩 붙여 넣으세요. 날짜만 적은 줄은 다음 기록에도 적용됩니다. 날짜를 생략하면 현재 선택된 날짜를 사용합니다.</p>
+<p>ChatGPT에서 정리한 기록을 한 줄에 한 건씩 붙여 넣으세요. 대화 시각은 [2026-12-05 14:30]처럼 붙여 넣을 수 있습니다. 날짜만 적은 줄은 다음 기록에도 적용됩니다. 날짜를 생략하면 현재 선택된 날짜를 사용합니다.</p>
 <label for="batch-text">붙여넣을 기록</label>
 <textarea id="batch-text" rows="5" maxlength="20000" placeholder="2026-12-05&#10;09:00 운동 실내자전거 30분&#10;12:30 식사 귤 1개&#10;전투 훌라 -340000원"></textarea>
 <div class="inline-actions"><button id="batch-preview" type="button">분류·중복 확인</button><button id="batch-save" type="button" disabled>선택한 기록 저장</button></div>
@@ -1782,6 +1782,7 @@ function recordActions(record) {
     openAppScreen('entry');
     clearEntrySaveResult();
     setEditor(record);
+    byId('entry-manual').open = true;
     report();
     memo.focus();
   };
@@ -2070,7 +2071,8 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
           throw new Error('이미 저장한 음식 사진입니다.');
         }
         return previousId || !records.some(record => {
-          if (record.date !== item.date || activityClock(record) !== activityClock(item) ||
+          if (record.date !== item.date ||
+              (record.entryTimeDefault && !activityClock(item) ? '' : activityClock(record)) !== activityClock(item) ||
               (record.golfLink || item.golfLink) && record.golfLink !== item.golfLink) return false;
           if (record.foodItems && item.foodItems) return confirmedFoodKey(record.foodItems) === confirmedFoodKey(item.foodItems);
           return voiceMemoKey(record.memo) === voiceMemoKey(item.memo) &&
@@ -2123,6 +2125,7 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
         }
         withWorkoutCalories(draft, records, original);
         const updated = {...original, ...draft};
+        if (changedPicker || changedMemo && parsedInputTime) delete updated.entryTimeDefault;
         delete updated.automaticBreakfast;
         if (validGolfOutcome(original.golfOutcome) && original.memo !== draft.memo) {
           const parsed = /(?:수익|손실)\s*([\d,]+)\s*원/u.exec(draft.memo);
@@ -2152,8 +2155,8 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
       } else {
         for (const item of pending) withWorkoutCalories(item, records);
         records.unshift(...pending.map(item => {
-          const record = newTimedRecord({...item, id: newId()}, savedAt);
           const appointment = item.diaryAppointment ?? plannedDiaryAppointment(item, kstStamp(savedAt).day);
+          const record = newTimedRecord(withEntryTime({...item, id: newId()}, savedAt, appointment), savedAt);
           return appointment ? {...record, diaryAppointment: appointment} : record;
         }));
       }
@@ -6401,6 +6404,7 @@ function startLayoutEntry(kind, focusText = true) {
   if (!editingId && !hasDraft && voiceInput?.button !== voice) {
     setEditor();
   }
+  byId('entry-manual').open = Boolean(kind || focusText || editingId || hasDraft);
   if (!editingId && !hasDraft && kind && voiceInput?.button !== voice) {
     if (kind === '운동') {
       byId('entry-extra').open = true;
@@ -6651,14 +6655,17 @@ function batchImportRows(text, today) {
   for (const source of text.split(/\r?\n/u)) {
     const line = source.trim().replace(/^(?:[-*•]\s+|\d+[.)]\s+)/u, '').trim();
     if (!line || /^(?:```\w*|---+)$/u.test(line)) continue;
-    const iso = /^(\d{4})[.\/-](\d{1,2})[.\/-](\d{1,2})\.?(?:\([월화수목금토일](?:요일)?\))?(?=\s|$)/u.exec(line);
-    const korean = /^(?:(\d{4})\s*년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일(?:에)?(?=\s|$)/u.exec(line);
+    const timestamp = /^\[?(?:대화\s*시각\s*[:：]\s*)?(\d{4}[-./]\d{1,2}[-./]\d{1,2})[T\s]+([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?\]?(?:\s*[·|]\s*|\s+)/u.exec(line);
+    const input = timestamp ? timestamp[1] + ' ' + line.slice(timestamp[0].length) :
+      line.replace(/^대화\s*시각\s*[:：]\s*/u, '');
+    const iso = /^(\d{4})[.\/-](\d{1,2})[.\/-](\d{1,2})\.?(?:\([월화수목금토일](?:요일)?\))?(?=\s|$)/u.exec(input);
+    const korean = /^(?:(\d{4})\s*년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일(?:에)?(?=\s|$)/u.exec(input);
     const explicitDay = iso ?? korean;
-    let body = line;
+    let body = input;
     if (explicitDay) {
       const [, year = day.slice(0, 4), month, date] = explicitDay;
       const candidate = [year, month.padStart(2, '0'), date.padStart(2, '0')].join('-');
-      body = line.slice(explicitDay[0].length).trim();
+      body = input.slice(explicitDay[0].length).trim();
       if (!validScheduleDate(candidate)) {
         rows.push({line, error: '날짜를 확인해 주세요.'});
         continue;
@@ -6680,6 +6687,10 @@ function batchImportRows(text, today) {
     }
     const draft = {...speechActivity(body, fallback, today), time: leadingTime?.time ?? memoClock(body)};
     if (leadingTime) draft.timeManual = true;
+    if (!draft.time && timestamp && draft.date === fallback && (!explicitPlan || !/대화\s*시각|^\[/u.test(line))) {
+      draft.time = timestamp[2].padStart(2, '0') + ':' + timestamp[3];
+      draft.timeManual = true;
+    }
     if (explicitPlan) draft.category = '일정';
     const appointment = plannedDiaryAppointment(draft, today);
     if (appointment) {
@@ -6798,7 +6809,8 @@ function setupBatchImport() {
           const label = document.createElement('label');
           const box = document.createElement('input');
           const day = draft.diaryAppointment?.date ?? draft.date;
-          const time = draft.diaryAppointment ? draft.diaryAppointment.time : activityClock(draft);
+          const time = (draft.diaryAppointment ? draft.diaryAppointment.time : activityClock(draft)) ||
+            (day === today && !draft.diaryAppointment ? '저장 시 한국시간' : '시간 미지정');
           box.type = 'checkbox';
           box.checked = !duplicate;
           box.disabled = Boolean(duplicate && duplicate !== batchSimilarEnergy);
@@ -6834,7 +6846,7 @@ function setupBatchImport() {
             continue;
           }
           withWorkoutCalories(draft, [...added, ...records]);
-          added.push(newTimedRecord({...draft, id: newId()}, savedAt));
+          added.push(newTimedRecord(withEntryTime({...draft, id: newId()}, savedAt, draft.diaryAppointment), savedAt));
         }
         if (added.length) writeRecords([...added, ...records]);
         if (added.length) render([...added, ...records]);
@@ -6948,6 +6960,12 @@ function recordClockLabel(record) {
   const timerEnd = savedInstant(record.workoutEndedAt);
   const end = structured || (timerEnd ? kstStamp(timerEnd).time : '') || memoEnd;
   return end && end !== start ? start + '–' + end : start;
+}
+
+function withEntryTime(record, savedAt, appointment) {
+  const stamp = kstStamp(savedAt);
+  if (appointment || record.referenceOnly || record.date !== stamp.day || activityClock(record)) return record;
+  return {...record, time: stamp.time, entryTimeDefault: true};
 }
 
 function newTimedRecord(record, savedAt = new Date()) {
@@ -7441,6 +7459,7 @@ function showEntrySaveResult(records, duplicateWarning = false) {
     items.append(warning);
   }
   byId('editor-section').hidden = true;
+  byId('entry-manual').open = false;
   byId('entry-save-result').hidden = false;
   byId('entry-save-heading').focus();
   byId('entry-save-more').onclick = () => startLayoutEntry();
@@ -7501,8 +7520,10 @@ function initializeLayout() {
   recordTimeField.addEventListener('change', renderEntryTimestamp);
   const receiptPanel = managementTools('영수증 촬영·입력', byId('receipt-section'));
   receiptPanel.id = 'entry-receipt-tools';
-  appScreens.entry.append(byId('entry-save-result'), receiptPanel, byId('editor-section'));
-  appScreens.entry.append(byId('batch-import'));
+  const manualPanel = managementTools('새 기록', byId('editor-section'));
+  manualPanel.id = 'entry-manual';
+  manualPanel.ontoggle = () => { if (manualPanel.open) clearEntrySaveResult(); };
+  appScreens.entry.append(byId('batch-import'), byId('entry-save-result'), manualPanel, receiptPanel);
   for (const key of layoutListScreens) appendRouteRecords(key);
   appScreens.gatherings.prepend(scheduleButton('＋ 모임·가족 기록', () => startLayoutEntry('가족', false)));
   byId('home-add-meal').onclick = () => startLayoutEntry('식사', false);
