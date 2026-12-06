@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-05-batch-import">
+<meta name="app-revision" content="2026-12-06-card-rows">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -75,7 +75,6 @@ button:disabled{opacity:.6}
 .hula-loss{color:#a52626;font-weight:bold}
 #cards-section details{border:1px solid #dae1ec;border-radius:8px;padding:10px;margin:12px 0}
 #cards-section summary{cursor:pointer}
-#card-overview>div{min-width:0}
 .card-progress{display:block;width:100%;height:14px;accent-color:#2463b6;margin:8px 0}
 .card-progress.near-limit{accent-color:#a55e04}
 .card-progress.at-limit{accent-color:#ae2929}
@@ -318,8 +317,20 @@ html{font-size:110%}
 .management-range p{grid-column:1/-1;margin:0}
 .management-section>h2{margin-top:0}
 .management-summary{display:flex;gap:5px 14px;flex-wrap:wrap;margin:8px 0;font-size:.9rem;color:#294761}
-#card-overview button.card-summary{width:100%;text-align:left}
-#card-overview button.card-summary span{display:block;margin-top:4px;font-weight:400}
+.card-table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:clamp(.79rem,3.6vw,.98rem)}
+.card-table th,.card-table td{padding:4px 2px;border-bottom:1px solid #dce7f2;text-align:right;overflow-wrap:anywhere}
+.card-table th:first-child{text-align:left;width:24%}
+.card-table thead th{white-space:nowrap}
+.card-table .card-amount-toggle{font:inherit;font-weight:700;width:100%;min-height:44px;padding:2px;background:#edf5ff;color:#174d88;border-color:transparent}
+.card-table .card-amount-toggle[aria-expanded="true"]{background:#d9eaff}
+.card-table .card-detail-cell{text-align:left;padding:6px}
+.card-limit-period{display:block;font-size:.8em}
+.card-payment-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:6px 0;border-bottom:1px solid #dce7f2}
+.card-payment-row>span{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+.card-payment-row>details{width:100%;min-width:0;overflow-wrap:anywhere}
+.card-payment-row .inline-actions{margin:0;gap:4px}
+.card-payment-row button{min-height:40px;padding:4px 9px}
+
 #app-top .app-quick button{border:1px solid var(--quick-border);background:var(--quick-bg);color:var(--quick-fg);white-space:nowrap;padding-inline:2px}
 #app-top #app-voice{--quick-bg:#124a91;--quick-fg:#fff;--quick-border:#124a91;font-weight:750}
 #app-top #app-menu-toggle{--quick-bg:#eef0f3;--quick-fg:#26374a;--quick-border:#c4ccd6}
@@ -713,13 +724,14 @@ input[data-clock]{font-size:16px;min-width:0}
 <label for="card-reference">집계 기준 날짜</label>
 <input id="card-reference" type="date">
 <p id="card-corporate-total"></p>
-<div id="card-overview" class="totals"></div>
-<details id="card-legacy"><summary>기존 기타 카드 내역</summary><div id="card-legacy-overview" class="totals"></div></details>
+<div id="card-overview"></div>
+<details id="card-legacy"><summary>기존 기타 카드 내역</summary><div id="card-legacy-overview"></div></details>
 <p id="card-registry-status" role="status"></p>
 <section id="card-detail" hidden>
 <h3 id="card-detail-title"></h3>
 <p id="card-detail-summary" class="management-summary"></p>
 <div id="card-detail-records"></div>
+<div id="card-detail-management" class="inline-actions"></div>
 <div id="card-topups" hidden>
 <h4>법인 한도 충전 내역</h4>
 <div id="card-topup-list"></div>
@@ -1734,15 +1746,7 @@ function render(records) {
     records.length ? '조회 조건에 맞는 기록이 없습니다.' : '저장된 기록이 없습니다.');
 }
 
-function renderRecordArticle(record, amounts) {
-  const article = document.createElement('article');
-  const heading = document.createElement('strong');
-  const label = document.createElement('span');
-  label.textContent = categoryLabel(record.category);
-  colorRecordValue(label, record, amounts);
-  heading.append(label);
-  const content = document.createElement('p');
-  content.textContent = record.memo;
+function recordActions(record) {
   const edit = document.createElement('button');
   edit.textContent = '수정';
   edit.dataset.recordAction = 'edit';
@@ -1814,6 +1818,18 @@ function renderRecordArticle(record, amounts) {
       report(error.message, true);
     }
   };
+  return inlineActions(edit, remove);
+}
+
+function renderRecordArticle(record, amounts) {
+  const article = document.createElement('article');
+  const heading = document.createElement('strong');
+  const label = document.createElement('span');
+  label.textContent = categoryLabel(record.category);
+  colorRecordValue(label, record, amounts);
+  heading.append(label);
+  const content = document.createElement('p');
+  content.textContent = record.memo;
   article.append(heading);
   const subcategory = expenseSubcategory(record, amounts);
   if (subcategory) cardLines(article, ['지출 › ' + subcategory]);
@@ -1900,7 +1916,7 @@ function renderRecordArticle(record, amounts) {
     appendValueText(finance, '수입 ' + moneyText(amounts.income) + ' / 지출 ' + moneyText(amounts.expense));
     article.append(finance);
   }
-  article.append(inlineActions(edit, remove));
+  article.append(recordActions(record));
   return article;
 }
 
@@ -4446,7 +4462,32 @@ function cardUseOptions(preferred = cardSelect.value) {
 
 function renderCardPeriod(records) {
   const list = byId('card-detail-records');
-  const selected = renderManagementRange(list, records, byId('card-period-filter'), '등록된 사용 내역이 없습니다.');
+  const selected = renderManagementRange(list, records, byId('card-period-filter'), '등록된 사용 내역이 없습니다.',
+    (target, matches, empty) => {
+      target.replaceChildren();
+      const visible = matches.filter(record => !record.hiddenFromLists).sort(recordOrder);
+      if (!visible.length) target.textContent = empty;
+      for (const record of visible) {
+        const row = document.createElement('div');
+        const title = document.createElement('span');
+        const amount = document.createElement('strong');
+        row.className = 'card-payment-row';
+        title.textContent = record.date + ' · ' + record.cardUse.merchant;
+        amount.className = 'value-debit';
+        amount.textContent = moneyText(record.cardUse.amount);
+        row.append(title, amount, recordActions(record));
+        const {cardUse: value} = record;
+        if (value.photo || value.purpose && value.purpose !== value.merchant ||
+            value.people || value.advance || value.refund || value.collection?.length) {
+          const details = document.createElement('details');
+          const summary = document.createElement('summary');
+          summary.textContent = '결제 추가 정보';
+          details.append(summary, cardUseDetails(value));
+          row.append(details);
+        }
+        target.append(row);
+      }
+    });
   const {used} = cardSettlement(selected);
   showManagementSummary(byId('card-detail-summary'), ['카드 사용액 ' + moneyText(used)]);
 }
@@ -4457,6 +4498,10 @@ function showCardDetail(card, records) {
   if (!card) return;
   byId('card-detail-title').textContent = card.name + ' 상세 내역';
   renderCardPeriod(records);
+  const management = byId('card-detail-management');
+  management.replaceChildren();
+  if (!card.archived) management.append(scheduleButton('카드 수정', () => setCardConfig(card)),
+    scheduleButton('카드 삭제', () => archiveCard(card)));
   const topup = byId('card-topups');
   topup.hidden = card.type !== 'corporate' || card.archived;
   const entries = byId('card-topup-list');
@@ -4502,8 +4547,26 @@ function renderCards(records) {
   const ref = cardReference.value || todayDate();
   const overview = byId('card-overview');
   const legacyOverview = byId('card-legacy-overview');
-  overview.replaceChildren();
-  legacyOverview.replaceChildren();
+  const focusedCard = document.activeElement?.dataset.cardAmount;
+  const detail = byId('card-detail');
+  detail.hidden = true;
+  byId('card-registry-status').after(detail);
+  const makeTable = container => {
+    const table = document.createElement('table');
+    table.className = 'card-table';
+    const header = table.createTHead().insertRow();
+    for (const title of ['카드명', '한도', '사용액', '잔여 한도']) {
+      const cell = document.createElement('th');
+      cell.scope = 'col';
+      cell.textContent = title;
+      header.append(cell);
+    }
+    container.replaceChildren(table);
+    return table.createTBody();
+  };
+  const activeRows = makeTable(overview);
+  const legacyRows = makeTable(legacyOverview);
+  let detailToggle;
   const statistics = byId('app-card-stats-list');
   statistics.replaceChildren();
   const grouped = new Map();
@@ -4524,10 +4587,8 @@ function renderCards(records) {
   for (const card of cards.values()) {
     const uses = grouped.get(card.id) ?? [];
     if (card.archived && !uses.length) continue;
-    const box = document.createElement('div');
     const title = document.createElement('h3');
     title.textContent = card.name + (card.archived ? ' (삭제됨)' : '');
-    box.append(title);
     const breakdown = document.createElement('div');
     breakdown.append(title.cloneNode(true));
     statistics.append(breakdown);
@@ -4543,22 +4604,49 @@ function renderCards(records) {
     const {due, received} = cardSettlement(uses.filter(record => record.date <= ref));
     if (due) labels.push('받을 돈 ' + moneyText(due), '받은 돈 ' + moneyText(received),
       '미수금 ' + moneyText(due - received));
-    title.remove();
+    const primary = Object.hasOwn(quickCardNames, card.id);
+    const name = quickCardNames[card.id] ?? title.textContent;
+    const row = (primary ? activeRows : legacyRows).insertRow();
+    const nameCell = document.createElement('th');
+    nameCell.scope = 'row';
+    nameCell.textContent = name;
+    row.append(nameCell);
+    const limitCell = row.insertCell();
+    if (stats.limit !== null) {
+      const period = document.createElement('span');
+      period.className = 'card-limit-period';
+      period.textContent = cardPeriods[card.period];
+      limitCell.append(moneyText(stats.limit), period);
+    } else limitCell.textContent = '—';
+    const used = stats.limit !== null ? stats.period : stats.month;
+    const toggle = scheduleButton(moneyText(used), () => {
+      cardDetailId = cardDetailId === card.id ? null : card.id;
+      renderCards(cardRecords);
+    });
+    toggle.className = 'card-amount-toggle';
+    toggle.dataset.cardAmount = card.id;
+    toggle.setAttribute('aria-label', name + ' 사용액 ' + moneyText(used) + ' 상세 내역');
+    toggle.setAttribute('aria-expanded', String(cardDetailId === card.id));
+    toggle.setAttribute('aria-controls', 'card-detail');
+    row.insertCell().append(toggle);
+    if (focusedCard === card.id) toggle.focus({preventScroll: true});
+    row.insertCell().textContent = stats.limit === null ? '—' : moneyText(Math.max(0, stats.limit - stats.period));
     const cardDetails = () => {
       openAppScreen('cards');
+      if (activeAppScreen !== 'cards') return;
+      if (!primary) byId('card-legacy').open = true;
       cardDetailId = card.id;
-      showCardDetail(card, uses);
-      byId('card-detail').scrollIntoView({block: 'nearest'});
+      renderCards(cardRecords);
+      detail.scrollIntoView({block: 'nearest'});
     };
-    const cardSummary = scheduleButton(quickCardNames[card.id] ?? title.textContent, cardDetails);
-    cardSummary.className = 'card-summary';
-    const metric = document.createElement('span');
-    metric.textContent = stats.limit
-      ? cardPeriods[card.period] + ' 한도 ' + moneyText(stats.limit) + ' · 사용 ' + moneyText(stats.period) +
-        ' · 잔여 ' + moneyText(Math.max(0, stats.limit - stats.period))
-      : '이번 달 사용 ' + moneyText(stats.month);
-    cardSummary.append(metric);
-    box.append(cardSummary);
+    if (cardDetailId === card.id) {
+      const cell = row.parentNode.insertRow().insertCell();
+      cell.colSpan = 4;
+      cell.className = 'card-detail-cell';
+      cell.append(detail);
+      showCardDetail(card, uses);
+      detailToggle = toggle;
+    }
     cardLines(breakdown, [cardKind(card.type), ...labels]);
     if (stats.limit) {
       const percent = stats.period / stats.limit * 100;
@@ -4574,22 +4662,14 @@ function renderCards(records) {
         graph.classList.add(percent >= 90 ? 'at-limit' : 'near-limit');
         warning.className = 'card-warning';
         warning.textContent = percent >= 100 ? '한도 소진 또는 초과' : '한도 ' + (percent >= 90 ? '90' : '80') + '% 도달';
-        box.append(warning);
-        breakdown.append(warning.cloneNode(true));
+        breakdown.append(warning);
       }
     }
-    const management = inlineActions();
     breakdown.append(scheduleButton('상세 내역 확인', cardDetails));
-    if (!card.archived) management.append(scheduleButton('카드 수정', () => setCardConfig(card)),
-      scheduleButton('카드 삭제', () => archiveCard(card)));
-    if (management.childElementCount) box.append(management);
-    (Object.hasOwn(quickCardNames, card.id) ? overview : legacyOverview).append(box);
   }
-  byId('card-legacy').hidden = !legacyOverview.children.length;
-  if (!overview.children.length) overview.textContent = '등록된 카드가 없습니다.';
-  const selected = cards.get(cardDetailId);
-  const uses = grouped.get(cardDetailId) ?? [];
-  showCardDetail(selected?.archived && !uses.length ? null : selected, uses);
+  byId('card-legacy').hidden = !legacyRows.rows.length;
+  if (!activeRows.rows.length) overview.textContent = '등록된 카드가 없습니다.';
+  if (!detailToggle) cardDetailId = null;
   cardUseOptions();
 }
 
@@ -6281,14 +6361,14 @@ function recordsForScreen(name, records) {
   });
 }
 
-function renderManagementRange(list, records, range, empty) {
+function renderManagementRange(list, records, range, empty, renderList = renderCompactRecords) {
   const [first, last] = Array.from(range.querySelectorAll('input'), input => input.value);
   const hint = range.querySelector('p');
   hint.textContent = first && last && first > last ? '종료일은 시작일 이후로 선택해 주세요.' : '';
   list.hidden = Boolean(hint.textContent);
   const selected = list.hidden ? [] : records.filter(record =>
     (!first || record.date >= first) && (!last || record.date <= last));
-  renderCompactRecords(list, selected, empty, true);
+  renderList(list, selected, empty, true);
   return selected;
 }
 
