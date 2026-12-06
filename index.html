@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-06-card-month">
+<meta name="app-revision" content="2026-12-06-card-links">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -728,7 +728,7 @@ input[data-clock]{font-size:16px;min-width:0}
 <div class="card-month-control"><label for="card-reference">조회 연·월</label>
 <input id="card-reference" type="month"></div>
 <p id="card-corporate-total"></p>
-<details id="card-legacy"><summary>기존 기타 카드 내역</summary><div id="card-legacy-overview"></div></details>
+<details id="card-legacy"><summary>별도 카드 및 카드명 확인</summary><div id="card-legacy-overview"></div></details>
 <p id="card-registry-status" role="status"></p>
 <section id="card-detail" hidden>
 <h3 id="card-detail-title"></h3>
@@ -4477,7 +4477,7 @@ function renderCardPeriod(records, month, quarterUsed) {
     title.textContent = record.date + ' · ' + record.cardUse.merchant;
     amount.className = 'value-debit';
     amount.textContent = moneyText(record.cardUse.amount);
-    row.append(title, amount, recordActions(record));
+    row.append(title, amount, recordActions(cardRecords.find(item => item.id === record.id) ?? record));
     const {cardUse: value} = record;
     if (value.photo || value.purpose && value.purpose !== value.merchant ||
         value.people || value.advance || value.refund || value.collection?.length) {
@@ -4521,6 +4521,44 @@ function showCardDetail(card, records, month, quarterUsed) {
     }));
     entries.append(line);
   }
+}
+
+function linkedCardUses(records) {
+  const canonicalName = name => {
+    const label = name.normalize('NFKC').toLowerCase().replace(/[\s()·._-]/gu, '');
+    if (/^(?:법인)?(?:kb국민|국민|kb)카드(?:법인)?$/u.test(label)) return 'kb';
+    if (/^(?:법인)?(?:woori|우리)카드(?:법인)?$/u.test(label)) return 'woori';
+    return '';
+  };
+  const linked = records.filter(record => validCardUse(record.cardUse)).map(record => {
+    const use = record.cardUse;
+    if (Object.hasOwn(quickCardNames, use.id)) return record;
+    const settingsName = cardSettings.find(card => card.id === use.id)?.name ?? '';
+    const names = [use.name, settingsName];
+    if (use.id === 'mg' || names.some(name => /새마을금고|(?:^|\s)개인\s*(?:국민|kb|우리)/iu.test(name))) return record;
+    const matches = new Set(names.map(canonicalName).filter(Boolean));
+    if (matches.size !== 1) return record;
+    const [id] = matches;
+    return {...record, cardUse: {...use, id}};
+  });
+  // Only collapse verified copies across the old and current card IDs. Equal totals alone do not identify a payment.
+  const current = new Map(records.filter(record => Object.hasOwn(quickCardNames, record.cardUse?.id) &&
+    validCardUse(record.cardUse)).map(record => [record.id, record]));
+  const originals = new Map(records.map(record => [record.id, record]));
+  const matched = new Set();
+  return linked.filter(record => {
+    if (record.cardUse.id === originals.get(record.id).cardUse.id) return true;
+    const use = record.cardUse;
+    const duplicate = [...current.values()].find(other => {
+      if (matched.has(other.id) || other.cardUse.id !== use.id || other.date !== record.date ||
+          other.cardUse.amount !== use.amount || voiceMemoKey(other.cardUse.merchant) !== voiceMemoKey(use.merchant)) return false;
+      const time = recordClock(record);
+      const otherTime = recordClock(other);
+      return Boolean(use.photo && use.photo === other.cardUse.photo || time && time === otherTime);
+    });
+    if (duplicate) matched.add(duplicate.id);
+    return !duplicate;
+  });
 }
 
 function cardSettlement(records) {
@@ -4578,21 +4616,21 @@ function renderCards(records) {
   const grouped = new Map();
   const cards = new Map(cardSettings.map(card => [card.id, card]));
   for (const card of entryCards()) cards.set(card.id, card);
-  for (const record of records) {
-    if (!validCardUse(record.cardUse)) continue;
+  const linkedUses = linkedCardUses(records);
+  for (const record of linkedUses) {
     const {id, name, type} = record.cardUse;
     if (!grouped.has(id)) grouped.set(id, []);
     grouped.get(id).push(record);
     if (!cards.has(id)) cards.set(id, {id, name, type, limit: null, period: 'all', topups: [], archived: true});
   }
-  const corporateMonth = records.reduce((total, record) => total +
+  const corporateMonth = linkedUses.reduce((total, record) => total +
     (record.cardUse?.type === 'corporate' && record.date.slice(0, 7) === month ? record.cardUse.amount : 0), 0);
   const corporateTotal = byId('card-corporate-total');
   corporateTotal.textContent = month + ' 법인카드 사용 합계 ' + moneyText(corporateMonth);
   corporateTotal.classList.add('value-debit');
   for (const card of cards.values()) {
     const uses = grouped.get(card.id) ?? [];
-    if (card.archived && !uses.length) continue;
+
     const title = document.createElement('h3');
     title.textContent = card.name + (card.archived ? ' (삭제됨)' : '');
     const breakdown = document.createElement('div');
@@ -4617,6 +4655,7 @@ function renderCards(records) {
     const primary = Object.hasOwn(quickCardNames, card.id);
     const name = quickCardNames[card.id] ?? title.textContent;
     const row = (primary ? activeRows : legacyRows).insertRow();
+    row.hidden = !primary && !uses.length && cardDetailId !== card.id;
     const nameCell = document.createElement('th');
     nameCell.scope = 'row';
     nameCell.textContent = name;
@@ -4684,7 +4723,7 @@ function renderCards(records) {
     }
     breakdown.append(scheduleButton('상세 내역 확인', cardDetails));
   }
-  byId('card-legacy').hidden = !legacyRows.rows.length;
+  byId('card-legacy').hidden = !legacyRows.querySelector('tr:not([hidden])');
   if (!activeRows.rows.length) overview.textContent = '등록된 카드가 없습니다.';
   if (!detailToggle) cardDetailId = null;
   cardUseOptions();
@@ -5709,8 +5748,9 @@ function renderUnifiedHome() {
     lost < 0 ? kg(-lost) + ' 증가' : '감량 ' + kg(lost)] : ['체중 기록 없음'],
     () => openUnifiedDetails('weight'));
   const active = cardSettings.filter(card => !card.archived);
+  const linkedUses = linkedCardUses(unifiedRecords);
   unifiedCard(root, '카드별 이번 달 사용액·잔여 한도', active.length ? active.map(card => {
-    const totals = cardUsageStats(card, now, unifiedRecords.filter(record => record.cardUse?.id === card.id));
+    const totals = cardUsageStats(card, now, linkedUses.filter(record => record.cardUse.id === card.id));
     return card.name + ' · 월별 지출 ' + moneyText(totals.month) +
       (totals.limit ? ' · 잔여 ' + moneyText(Math.max(0, totals.limit - totals.period)) : ' · 적용 한도 없음');
   }) : ['등록된 카드 없음'], () => openAppScreen('cards'));
@@ -6446,7 +6486,7 @@ function renderMenuMetrics() {
     fitness: latest ? '최근 ' + kg(latest.value) : '이번 달 ' + recordsForScreen('fitness', records).length + '건',
     meals: '오늘 +' + calorieNumber(energy.intake),
     health: '미수령 ' + moneyText(unifiedRecords.reduce((sum, record) => sum + insuranceUnpaid(record), 0)),
-    cards: '월 사용 ' + moneyText(recordsForScreen('cards', records).reduce((sum, record) => sum + record.cardUse.amount, 0)),
+    cards: '월 사용 ' + moneyText(linkedCardUses(records).reduce((sum, record) => sum + record.cardUse.amount, 0)),
   };
   for (const button of byId('app-menu').querySelectorAll('button[data-screen]')) {
     const key = button.dataset.screen;
