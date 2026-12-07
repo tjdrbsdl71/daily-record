@@ -4,14 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-07-golf-result-history">
+<meta name="app-revision" content="2026-12-07-pastel-buttons">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
 h1{color:#234b83}
 section{background:white;padding:18px;border-radius:14px;margin:15px 0;box-shadow:0 2px 8px #ddd}
 input,textarea,select,button{box-sizing:border-box;width:100%;padding:12px;margin:6px 0;border:1px solid #ccc;border-radius:8px;font-size:17.6px}
-button{background:#2463b6;color:white;border:0;font-weight:bold}
+button{background:var(--button-bluegray);color:#263b4f;border:0;font-weight:bold}
 .fields,.totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .totals h3{margin:0 0 6px;font-size:1rem}
 .totals p{margin:4px 0;overflow-wrap:anywhere}
@@ -238,7 +238,6 @@ main{box-sizing:border-box;height:100vh;height:100dvh;display:flex;flex-directio
 #calorie-notice::backdrop{background:#15233588}
 #calorie-notice-value{display:block;font-size:clamp(2.5rem,13.2vw,4rem);line-height:1.15}
 #calorie-notice[data-over] #calorie-notice-value,#calorie-notice[data-over] #calorie-notice-message{color:#a51e23}
-#app-menus button[aria-current=page]{background:#1759a0;color:white}
 #app-today-list li{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 #app-today-list button,#home-hidden-toggle{width:auto;min-height:36px;margin:0;padding:3px 8px;font-size:0.82rem}
 #home-schedule-preview .golf-history-link{min-width:0;min-height:32px;margin:0;padding:2px 6px;font:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -270,7 +269,7 @@ main{box-sizing:border-box;height:100vh;height:100dvh;display:flex;flex-directio
 @keyframes task-spin{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){.task-spinner{animation:none}}
 /* Shared surfaces for the mobile screens. */
-:root{--app-border:#dbe6ed;--app-ink:#24384c;--diary-blue:#245785;--diary-red:#a8323e;--diary-shadow:0 3px 12px #2448660c}
+:root{--app-border:#dbe6ed;--app-ink:#24384c;--diary-blue:#245785;--diary-red:#a8323e;--diary-shadow:0 3px 12px #2448660c;--button-sage:#DCECE3;--button-bluegray:#E1EAF2;--button-lavender:#E9E5F3;--button-gray:#E8ECEF}
 body{background:linear-gradient(160deg,#edf6fd,#fcf8ef 78%);color:var(--app-ink);font-family:system-ui,"Noto Sans KR",sans-serif}
 #app-top{background:#edf6fd;border-color:var(--app-border)}
 #app-content{padding-inline:10px}
@@ -282,7 +281,6 @@ article{padding:10px}
 button,input,select,textarea,fieldset{border-radius:12px;border-color:var(--app-border)}
 textarea,input,select{background:#fcfdff;color:#24384c}
 input[type=checkbox]{accent-color:#397ab0}
-button{background:#376f9d;color:#fff}
 button:disabled{opacity:.57}
 #app-menus button[aria-current=page],#home-tabs button[aria-current=page]{background:#d5e9fc;color:#204c76}
 #home-tabs{background:#fff;border-color:var(--app-border)}
@@ -338,15 +336,15 @@ html{font-size:110%}
 .card-payment-row button{min-height:40px;padding:4px 9px}
 
 #app-top .app-quick button{border:1px solid var(--quick-border);background:var(--quick-bg);color:var(--quick-fg);white-space:nowrap;padding-inline:2px}
-#app-top #app-voice{--quick-bg:#124a91;--quick-fg:#fff;--quick-border:#124a91;font-weight:750}
+#app-top #app-voice{--quick-bg:var(--button-bluegray);--quick-fg:#193b58;--quick-border:#bccddb;font-weight:750}
 #app-top #app-menu-toggle{--quick-bg:#eef0f3;--quick-fg:#26374a;--quick-border:#c4ccd6}
 #app-top #app-write{--quick-bg:#e3f4e9;--quick-fg:#185839;--quick-border:#b0d8bf}
 #app-top .app-quick button[aria-current=page]{box-shadow:inset 0 0 0 2px currentColor}
 #home-tabs button[aria-current=page]{background:#edf5fd;color:#0756aa;font-weight:750}
 button[data-record-action=edit]{background:#e5f0ff;color:#17497e}
 button[data-record-action=delete]{background:#fbe8eb;color:#8a253c}
-button[data-record-action=quiet]{background:#eef0f3;color:#354354}
-#save:not(:disabled){background:#124a91;color:#fff}
+button[data-record-action=quiet],dialog form[method=dialog] button{background:var(--button-gray);color:#354354}
+#save:not(:disabled){background:#d7e8f4;color:#193b58}
 @media(max-width:355px){#app-top .app-quick button{font-size:.69rem}}
 #app-today-section{display:block;padding:6px 9px}
 #home-schedule-details>summary{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:44px;cursor:pointer;list-style:none}
@@ -385,7 +383,7 @@ button[data-record-action=quiet]{background:#eef0f3;color:#354354}
 #schedule-form label{margin-top:3px}
 #schedule-quick-types{display:flex;gap:4px;flex-wrap:wrap}
 #schedule-quick-types button{min-height:40px;margin:0;padding:3px 8px}
-#schedule-quick-types button[aria-pressed=true]{background:#1759a0;color:white}
+#schedule-quick-types button[aria-pressed=true]{background:#d5e9fc;color:#204c76;box-shadow:inset 0 0 0 1px currentColor}
 #schedule-advanced>summary{min-height:40px;align-content:center;cursor:pointer;font-weight:700}
 #schedule-form-status{margin-block:4px;overflow-wrap:anywhere}
 #schedule-form-status:empty{display:none}
@@ -402,7 +400,7 @@ button[data-record-action=quiet]{background:#eef0f3;color:#354354}
 #app-today-records>.compact-record-row{margin-block:0}
 #schedule-entry,#calendar-management{margin:7px 0}
 #schedule-entry>summary,#calendar-management>summary{min-height:44px;padding:6px 8px;align-content:center;cursor:pointer;font-weight:700}
-#schedule-entry>summary{color:#19497e;background:#e8f3fc;border-radius:10px}
+#schedule-entry>summary{border-radius:10px}
 #schedule-entry #schedule-form{margin-block:5px}
 #calendar-management>details{margin-block:6px}
 .entry-date-time{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start;gap:8px}
@@ -419,6 +417,10 @@ input[data-clock]{font-size:16px;min-width:0}
 #voice-preview{white-space:pre-wrap}
 #family-finance-section .fields>div{min-width:0}
 #family-finance-section input,#family-finance-section select{min-width:0}
+.golf-history-link,#app-menu button[data-screen="golf"],#app-menus button[data-screen="golf"][aria-current=page],
+#schedule-quick-types button[data-schedule-kind="golf-plan"]{background:var(--button-sage);color:#234435}
+#home-week-toggle{background:var(--button-bluegray);color:#263b4f}
+#home-add-plan,#schedule-entry>summary,#schedule-save{background:var(--button-lavender);color:#3a3154}
 </style>
 </head>
 <body>
