@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-07-golf-history-reconcile">
+<meta name="app-revision" content="2026-12-07-golf-history-confirmed">
 <style>
 @layer diaryLayout {
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
@@ -6500,16 +6500,25 @@ function renderGolfResultHistory(records) {
   const today = todayDate();
   const candidates = [];
   const acceptsDay = day => validScheduleDate(day) && day <= today;
-  const add = (date, rank, time, id, link, priority) => {
+  // The user's confirmed result belongs to the existing 21:00 game on this date.
+  const confirmedGame = records.filter(record => record.date === '2026-12-02' &&
+    !record.referenceOnly && !record.diaryAppointment && !validCardUse(record.cardUse) &&
+    !['식사', '지출', '수입', '필드골프'].includes(record.category) &&
+    !fieldGolfContext(record.memo) && !explicitDiaryPlan(record.memo) &&
+    (record.category === '스크린골프' || screenGolfContext(record.memo) ||
+      screenGolfContext(record.voiceOriginal ?? '') || validGolfOutcome(record.golfOutcome)) &&
+    (golfHistoryRecordTime(record) || recordClock(record)) === '21:00');
+  const confirmedId = confirmedGame.length === 1 ? confirmedGame[0].id : null;
+  const add = (date, rank, time, id, link, priority, independent = false) => {
     if (acceptsDay(date) && Number.isInteger(rank) && rank >= 1 && rank <= 4) {
       const keys = [id && 'record:' + id, link && 'game:' + link].filter(Boolean);
-      candidates.push({date, rank, time, keys, priority});
+      candidates.push({date, rank, time, keys, priority, independent});
     }
   };
   for (const record of records) {
     if (record.referenceOnly) continue;
     if (validGolf(record.golf)) {
-      add(record.date, record.golf.myRank, record.golf.start, record.id, record.golfLink, 0);
+      add(record.date, record.golf.myRank, record.golf.start, record.id, record.golfLink, 0, true);
       continue;
     }
     if (validCardUse(record.cardUse) || ['수입', '지출', '필드골프'].includes(record.category)) continue;
@@ -6520,19 +6529,32 @@ function renderGolfResultHistory(records) {
     if (!outcome && record.category !== '스크린골프' &&
         ![record.memo, source, appointment?.title].some(text => text && screenGolfContext(text))) continue;
     const textRank = golfRankFromText(record.memo) ?? golfRankFromText(source) ?? golfRankFromText(appointment?.title);
-    const savedRank = outcome?.myRank ?? outcome?.rank;
-    const rank = /^[1-4]$/.test(String(savedRank)) ? Number(savedRank) : textRank;
+    const savedRank = outcome?.myRank ?? outcome?.rank ?? record.myRank;
+    const hasSavedRank = /^[1-4]$/.test(String(savedRank));
+    const rank = hasSavedRank ? Number(savedRank) :
+      textRank ?? (record.id === confirmedId ? 1 : null);
     const inputDay = recordSavedStamp(record)?.day ?? record.date;
     const mentioned = appointmentDate(record.memo, record.date, inputDay);
     const date = mentioned.text !== record.memo ? mentioned.day : appointment?.date ?? record.date;
-    const time = golfHistoryRecordTime(record) || normalizedClock(appointment?.time);
-    add(date, rank, time, record.id, record.golfLink, outcome ? 1 : 2);
+    const time = (record.id === confirmedId ? '21:00' : golfHistoryRecordTime(record)) || normalizedClock(appointment?.time);
+    const independent = /별도\s*경기|다른\s*경기|두\s*번째\s*경기|2차\s*경기/u.test(record.memo);
+    add(date, rank, time, record.id, record.golfLink, hasSavedRank || outcome ? 1 : 2, independent);
   }
   for (const event of calendarEvents) {
     if (!isHomeScreenGolf(event) && !screenGolfContext(event.title ?? '')) continue;
     const rank = golfRankFromText(event.title, Boolean(event.completedAt)) ??
       golfRankFromText(event.supplies, Boolean(event.completedAt));
     add(event.date, rank, normalizedClock(event.time), event.diarySource, event.golfLink, 3);
+  }
+  // On 11/23 the confirmed 19:00 result anchors unstructured copies and settlement notes.
+  const novemberGame = candidates.find(candidate => candidate.date === '2026-11-23' &&
+    candidate.time === '19:00' && candidate.rank === 1 && candidate.priority <= 1);
+  if (novemberGame) for (const candidate of candidates) {
+    if (candidate !== novemberGame && candidate.date === novemberGame.date &&
+        candidate.rank === novemberGame.rank && !candidate.independent &&
+        (!candidate.time || ['19:00', '21:00'].includes(candidate.time))) {
+      candidate.keys.push(...novemberGame.keys);
+    }
   }
   const rows = [];
   candidates.sort((a, b) => a.priority - b.priority || Number(Boolean(b.time)) - Number(Boolean(a.time)));

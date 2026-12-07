@@ -9,15 +9,16 @@ h1{font-size:1.35rem}button{min-height:42px;margin:0 8px 8px 0;padding:6px 12px;
 textarea{box-sizing:border-box;width:100%;min-height:14rem;font: .9rem/1.5 monospace}
 </style>
 <h1>스크린골프 조회 진단</h1>
-<p>평소 앱을 쓰는 휴대폰 브라우저에서 실행해 주세요. 2026년 11월 23일과 12월 2일의 기록·일정에서 순위, 시각, 연결 정보를 읽습니다. 이름, 금액, 메모 원문은 진단 결과에 포함하지 않습니다.</p>
+<p>평소 앱을 쓰는 휴대폰 브라우저에서 실행해 주세요. 2026년 11월 23일·25일과 12월 2일의 기록·일정에서 순위, 시각, 연결 정보를 읽습니다. 이름, 금액, 메모 원문은 진단 결과에 포함하지 않습니다.</p>
 <button type="button" id="run">이 휴대폰의 저장 데이터 확인</button>
+<button type="button" id="backup">현재 데이터 백업 다운로드</button>
 <button type="button" id="copy" disabled>진단 결과 복사</button>
 <p id="status" role="status"></p>
 <label for="output">진단 결과</label>
 <textarea id="output" readonly></textarea>
 <script>
 'use strict';
-const days = ['2026-11-23', '2026-12-02'];
+const days = ['2026-11-23', '2026-11-25', '2026-12-02'];
 const storage = {records: 'daily-record-v1', schedule: 'daily-record-schedule-v1'};
 const button = document.getElementById('run');
 const copy = document.getElementById('copy');
@@ -95,6 +96,29 @@ function summarizeStoredGolf(records, events) {
     ([item?.id, item?.diarySource, item?.golfLink].some(id => identifiers.has(id) && links.has(identifiers.get(id))) ?
       inspect(item, source, true) : null)).filter(Boolean);
 }
+
+document.getElementById('backup').onclick = () => {
+  try {
+    const snapshot = Object.fromEntries(Object.keys(localStorage).filter(key => key.startsWith('daily-record-'))
+      .map(key => [key, localStorage.getItem(key)]));
+    if (!Object.keys(snapshot).length) {
+      status.textContent = '이 브라우저에서 백업할 앱 데이터를 찾지 못했습니다.';
+      return;
+    }
+    const backup = {version: 1, records: readLocal(storage.records) ?? [],
+      familyFinance: readLocal('daily-record-family-finance-v1') ?? [],
+      preUpdateSnapshot: {savedAt: new Date().toISOString(), storage: snapshot}};
+    const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], {type: 'application/json'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'daily-record-before-golf-check.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    status.textContent = '현재 기록·일정·설정 백업을 다운로드했습니다. 이 파일은 휴대폰에 보관하세요.';
+  } catch {
+    status.textContent = '백업 파일을 만들 수 없습니다.';
+  }
+};
 
 button.onclick = async () => {
   button.disabled = true;
