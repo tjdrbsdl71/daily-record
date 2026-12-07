@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-06-home-schedule-actions">
+<meta name="app-revision" content="2026-12-07-golf-result-history">
 <style>
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
 main{max-width:650px;margin:auto}
@@ -46,8 +46,8 @@ button:disabled{opacity:.6}
 .calendar-day .schedule-badge{box-sizing:border-box;max-width:100%;min-width:0;padding:1px 2px;font-size:clamp(0.6rem,2.86vw,0.75rem);line-height:1.25}
 .calendar-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;white-space:normal;word-break:keep-all;overflow-wrap:break-word}
 #shift-legend{display:flex;flex-wrap:wrap;gap:5px;padding:0;list-style:none}
-#schedule-task-dialog{width:min(90%,460px);border:1px solid #d7e4ef;border-radius:16px;background:#fff;color:#182d43;padding:16px;box-shadow:0 8px 36px #24486b33}
-#schedule-task-dialog::backdrop{background:#192e4770}
+#schedule-task-dialog,#golf-history-dialog{width:min(90%,460px);border:1px solid #d7e4ef;border-radius:16px;background:#fff;color:#182d43;padding:16px;box-shadow:0 8px 36px #24486b33}
+#schedule-task-dialog::backdrop,#golf-history-dialog::backdrop{background:#192e4770}
 #schedule-form h4{margin:8px 0}
 #schedule-list article{white-space:normal}
 .schedule-actions{display:flex;gap:8px}
@@ -241,6 +241,9 @@ main{box-sizing:border-box;height:100vh;height:100dvh;display:flex;flex-directio
 #app-menus button[aria-current=page]{background:#1759a0;color:white}
 #app-today-list li{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 #app-today-list button,#home-hidden-toggle{width:auto;min-height:36px;margin:0;padding:3px 8px;font-size:0.82rem}
+#home-schedule-preview .golf-history-link{min-width:0;min-height:32px;margin:0;padding:2px 6px;font:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#golf-history-list{list-style:none;margin:0 0 10px;padding:0}
+#golf-history-list li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--app-border)}
 #app-today-list .completed-label{color:#18633a;font-weight:700}
 #home-hidden-toggle{background:#e8eff8;color:#17304b}
 #home-record-heading{flex:1}
@@ -1156,6 +1159,12 @@ input[data-clock]{font-size:16px;min-width:0}
 <button type="button" data-app-route="settings"><span aria-hidden="true">⚙</span>설정</button>
 </nav>
 </main>
+<dialog id="golf-history-dialog" aria-labelledby="golf-history-title">
+  <h3 id="golf-history-title">지난 스크린골프 경기</h3>
+  <ul id="golf-history-list"></ul>
+  <p id="golf-history-empty" hidden>순위가 기록된 경기가 없습니다.</p>
+  <form method="dialog"><button>닫기</button></form>
+</dialog>
 <dialog id="calorie-notice" aria-labelledby="calorie-notice-title">
 <h2 id="calorie-notice-title">남은 섭취 가능 칼로리</h2>
 <strong id="calorie-notice-value"></strong>
@@ -3838,6 +3847,7 @@ function golfSummary(title, records) {
 
 function renderGolf(records) {
   golfRecords = records.filter(record => validGolf(record.golf));
+  if (byId('golf-history-dialog').open) renderGolfResultHistory(records);
   const ledger = records.filter(record => validGolf(record.golf) || validGolfOutcome(record.golfOutcome));
   const month = golfMonth.value || todayDate().slice(0, 7);
   const year = golfYear.value || todayDate().slice(0, 4);
@@ -6329,12 +6339,15 @@ function renderHomeToday() {
   const important = [...events].sort((a, b) => priority(a) - priority(b)).slice(0, 2);
   const preview = byId('home-schedule-preview');
   preview.replaceChildren();
-  for (const label of important.length ? important.map(event =>
-    eventDayLabel(event, today) + (event.pickup ? ' · 픽업 ' + event.pickup : '') + (event.completedAt ? ' · 완료' : '')) :
-    ['등록된 일정이 없습니다.']) {
-    const item = document.createElement('span');
-    item.textContent = label;
-    preview.append(item);
+  if (!important.length) preview.textContent = '등록된 일정이 없습니다.';
+  for (const event of important) {
+    const label = eventDayLabel(event, today) + (event.pickup ? ' · 픽업 ' + event.pickup : '');
+    if (isHomeScreenGolf(event)) preview.append(golfResultHistoryButton(label));
+    else {
+      const item = document.createElement('span');
+      item.textContent = label + (event.completedAt ? ' · 완료' : '');
+      preview.append(item);
+    }
   }
   if (events.length > important.length) {
     const more = document.createElement('span');
@@ -6371,10 +6384,16 @@ function renderHomeToday() {
   for (const event of events) {
     const item = document.createElement('li');
     const text = eventDayLabel(event, today) + (event.pickup ? ' · 픽업 예정 ' + event.pickup : '');
-    if (event.tasks?.length) item.append(scheduleTaskDetails(event, text));
+    const golf = isHomeScreenGolf(event);
+    if (golf) item.append(golfResultHistoryButton(text));
+    else if (event.tasks?.length) item.append(scheduleTaskDetails(event, text));
     else item.textContent = text;
     const renewal = scheduleKinds[event.kind].renewal;
     if (renewal) item.classList.add('registration-alert');
+    if (golf) {
+      list.append(item);
+      continue;
+    }
     if (event.completedAt) {
       const label = document.createElement('span');
       label.className = 'completed-label';
@@ -6398,6 +6417,52 @@ function renderHomeToday() {
     }
     list.append(item);
   }
+}
+
+function isHomeScreenGolf(event) {
+  return event.kind === 'golf-plan' || /스크린\s*골프/u.test(displayScheduleTitle(event) ?? '');
+}
+
+function golfResultHistoryButton(label) {
+  const button = scheduleButton(label.replace(/\s*(?:·\s*)?완료$/u, ''), event => {
+    event.preventDefault();
+    event.stopPropagation();
+    renderGolfResultHistory(unifiedRecords);
+    byId('golf-history-dialog').showModal();
+  });
+  button.className = 'golf-history-link';
+  button.setAttribute('aria-haspopup', 'dialog');
+  return button;
+}
+
+function renderGolfResultHistory(records) {
+  const today = todayDate();
+  const rows = [];
+  for (const record of records) {
+    if (record.referenceOnly || !validScheduleDate(record.date) || record.date > today) continue;
+    const text = record.memo.normalize('NFKC');
+    let rank = validGolf(record.golf) ? record.golf.myRank : null;
+    if (rank === null && (record.category === '스크린골프' || screenGolfContext(text)) &&
+        !validCardUse(record.cardUse) && !record.diaryAppointment && !fieldGolfContext(text) &&
+        !/예정|약속|예약|목표|연속|이면|하면|취소/u.test(text)) {
+      const own = /(?:내\s*순위\s*[:：]?\s*|내가\s*)([1-4])\s*등/u.exec(text);
+      const ranks = [...text.matchAll(/(?<!\d)([1-4])\s*등(?!\s*분)/gu)];
+      rank = own?.[1] ?? (ranks.length === 1 ? ranks[0][1] : null);
+    }
+    if (rank !== null) rows.push({record, rank});
+  }
+  rows.sort((a, b) => recordOrder(a.record, b.record));
+  const list = byId('golf-history-list');
+  list.replaceChildren(...rows.map(({record, rank}) => {
+    const item = document.createElement('li');
+    const date = document.createElement('time');
+    date.dateTime = date.textContent = record.date;
+    const position = document.createElement('strong');
+    position.textContent = rank + '등';
+    item.append(date, position);
+    return item;
+  }));
+  byId('golf-history-empty').hidden = rows.length > 0;
 }
 
 function refreshHomeDate() {
