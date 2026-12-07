@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-07-golf-history-confirmed">
+<meta name="app-revision" content="2026-12-07-golf-workout">
 <style>
 @layer diaryLayout {
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
@@ -3557,9 +3557,10 @@ function renderFitnessDashboard(records) {
   drawWeightChart();
 
   const month = workoutMonth.value || todayDate().slice(0, 7);
-  const workouts = records.filter(record => record.date.slice(0, 7) === month && isWorkoutRecord(record));
+  const workouts = records.filter(record => record.date.slice(0, 7) === month &&
+    isWorkoutRecord(record) && !displayedRecordEnergy(record).duplicateWorkout);
   const minutes = workouts.reduce((total, record) => total + savedWorkoutMinutes(record), 0);
-  const estimates = workouts.map(record => activeCalories(record, energyWeight(record.date))).filter(value => value > 0);
+  const estimates = workouts.map(record => displayedRecordEnergy(record).workout).filter(value => value > 0);
   const calories = estimates.reduce((total, value) => total + value, 0);
   byId('workout-count').textContent = currency.format(workouts.length) + '회';
   byId('workout-minutes').textContent = currency.format(minutes) + '분';
@@ -5751,7 +5752,53 @@ function ledgerGroup(record, flow) {
   return expenseSubcategory(record, flow) || record.category;
 }
 
+function screenGolfWorkoutMinutes(record) {
+  if (record.referenceOnly || record.diaryAppointment || record.cardUse || record.receiptAmount ||
+      ['일정', '식사', '수입', '지출', '필드골프'].includes(record.category)) return 0;
+  if (validGolf(record.golf)) return hulaDuration(record.golf.start, record.golf.end);
+  if (record.fitness?.type !== '스크린골프' && record.category !== '스크린골프' &&
+      !screenGolfContext(record.memo)) return 0;
+  if (/예정|약속|예약|취소|안\s*쳤|못\s*쳤/u.test(record.memo)) return 0;
+  return record.fitness?.type === '스크린골프' && record.fitness.minutes > 0 ?
+    record.fitness.minutes : workoutDuration(record.memo);
+}
+
+function screenGolfEnergyLinks(records) {
+  const byDay = new Map();
+  for (const record of records) {
+    if (!validScheduleDate(record.date) || !screenGolfWorkoutMinutes(record)) continue;
+    const games = byDay.get(record.date) ?? [];
+    games.push(record);
+    byDay.set(record.date, games);
+  }
+  const duplicates = new Set();
+  for (const games of byDay.values()) {
+    // A game ledger is the calorie source when a separate workout describes the same match.
+    const priority = record => validGolf(record.golf) ? 0 :
+      record.category === '스크린골프' || validGolfOutcome(record.golfOutcome) ? 1 : 2;
+    games.sort((a, b) => priority(a) - priority(b));
+    const kept = [];
+    for (const record of games) {
+      const minutes = screenGolfWorkoutMinutes(record);
+      const start = validGolf(record.golf) ? record.golf.start : golfHistoryRecordTime(record);
+      const explicitStart = record.timeManual || Boolean(memoClock(record.memo));
+      const matching = kept.filter(game => {
+        if (game.record.golfLink && game.record.golfLink === record.golfLink) return true;
+        if (start && start === game.start && (priority(record) !== priority(game.record) || minutes === game.minutes)) return true;
+        if (priority(record) !== 2 || priority(game.record) === 2 || explicitStart) return false;
+        const end = game.start && (Number(game.start.slice(0, 2)) * 60 + Number(game.start.slice(3)) + game.minutes);
+        const clock = start && (Number(start.slice(0, 2)) * 60 + Number(start.slice(3)));
+        return !start ? minutes === game.minutes : Boolean(end && clock >= end && clock <= end + 30);
+      });
+      if (matching.length === 1) duplicates.add(record.id);
+      else kept.push({record, start, minutes});
+    }
+  }
+  return duplicates;
+}
+
 function isWorkoutRecord(record) {
+  if (screenGolfWorkoutMinutes(record)) return true;
   if (record.referenceOnly || record.category === '식사' || energyCategoryPrefix(record.memo)?.[1] === '식사' || validGolfOutcome(record.golfOutcome)) return false;
   if (validGolf(record.golf)) return true;
   if (record.category === '스크린골프' && workoutFields(record.memo)) return true;
@@ -5762,6 +5809,8 @@ function isWorkoutRecord(record) {
 }
 
 function savedWorkoutMinutes(record) {
+  const golfMinutes = screenGolfWorkoutMinutes(record);
+  if (golfMinutes) return golfMinutes;
   if (validGolf(record.golf)) return hulaDuration(record.golf.start, record.golf.end);
   if (Number.isFinite(record.fitness?.minutes)) return record.fitness.minutes;
   if (!isWorkoutRecord(record)) return 0;
@@ -6935,12 +6984,15 @@ function batchImportRows(text, today) {
       const {fitness, ...result} = draft;
       result.category = game;
       if (game === '훌라') result.hula = {net};
-      if (game === '스크린골프') result.golfOutcome = {net};
+      if (game === '스크린골프') {
+        result.golfOutcome = {net};
+        if (fitness?.minutes) result.fitness = fitness;
+      }
       if (game === '필드골프' && !golfBetResult(body)) {
         result.memo = body + ' · ' + moneyText(Math.abs(net)) + (net < 0 ? ' 잃음' : ' 땄음');
       }
       rows.push({lineIndex, line, draft: result});
-      if (game !== '훌라' && fitness?.minutes) {
+      if (game === '필드골프' && fitness?.minutes) {
         rows.push({lineIndex, line, draft: {...draft, category: '운동', memo: game + ' ' + fitness.minutes + '분'}});
       }
       continue;
@@ -7327,7 +7379,7 @@ function recordListValues(record) {
   if (missingDefault) metrics.push({text: '기본값 미설정', tone: 'neutral'});
   if (foods.length) metrics.push({text: '+' + (foods.some(item => item.estimated) ? '약 ' : '') +
     calorieNumber(foods.reduce((sum, item) => sum + item.kcal, 0)), tone: 'debit'});
-  if (workout) metrics.push({text: '−' + calorieNumber(workout), tone: 'credit'});
+  if (workout) metrics.push({text: '−' + (screenGolfWorkoutMinutes(record) ? '약 ' : '') + calorieNumber(workout), tone: 'credit'});
   return metrics;
 }
 
@@ -8160,6 +8212,8 @@ function workoutIntensity(type, intensity, resistance = 8) {
 }
 
 function activeCalories(record, weight) {
+  const golfMinutes = screenGolfWorkoutMinutes(record);
+  if (golfMinutes) return Math.round(350 * golfMinutes / 150);
   if (!isWorkoutRecord(record) || record.referenceOnly) return 0;
   if (Number.isFinite(record.fitness?.activeKcal)) return record.fitness.activeKcal;
   if (Number.isFinite(record.fitness?.calories)) {
@@ -8467,6 +8521,7 @@ function renderEnergy(records) {
   energyWeights = dailyWeights(records);
   energyDays = new Map();
   recordEnergy = new Map();
+  const duplicateWorkouts = screenGolfEnergyLinks(records);
   const actualMeals = new Set(records.filter(record => !plannedMeal(record)).map(record => mealSignature(record, energyForRecord(record).foods)).filter(Boolean));
   const countedPlans = new Set();
   const legacyDefaults = mealDefaults(true);
@@ -8500,6 +8555,8 @@ function renderEnergy(records) {
   for (const record of records) {
     if (!validScheduleDate(record.date)) continue;
     let {workout, foods, missingPortions} = energyForRecord(record);
+    const duplicateWorkout = duplicateWorkouts.has(record.id);
+    if (duplicateWorkout) workout = 0;
     let alreadyCountedPlan = false;
     if (plannedMeal(record)) {
       const signature = mealSignature(record, foods);
@@ -8516,7 +8573,7 @@ function renderEnergy(records) {
       !record.foodItems && (breakfast || record.category === '식사' || foods.length);
     const entered = mayUseEnteredCalories ? [...record.memo.matchAll(/(\d[\d,]*)\s*(?:kcal|킬로칼로리|칼로리)/gi)] : [];
     const total = entered.findLast(match => /(?:총|합계)\s*$/.test(record.memo.slice(0, match.index)));
-    const exercise = !record.referenceOnly && isWorkoutRecord(record);
+    const exercise = !duplicateWorkout && !record.referenceOnly && isWorkoutRecord(record);
     const calories = entered.length ? (total ? [total] : entered).reduce((sum, match) =>
       sum + Number(match[1].replaceAll(',', '')), 0) : NaN;
     if (skipped) foods = [];
@@ -8531,8 +8588,8 @@ function renderEnergy(records) {
       }
     }
     const review = !alreadyCountedPlan && !skipped && !Number.isFinite(calories) &&
-      (!meal?.brief && Boolean(missingPortions?.size) || calorieReview(record, workout, foods));
-    recordEnergy.set(record.id, {workout, foods, missingDefault, review,
+      (!meal?.brief && Boolean(missingPortions?.size) || !duplicateWorkout && calorieReview(record, workout, foods));
+    recordEnergy.set(record.id, {workout, foods, missingDefault, review, duplicateWorkout,
       replacedBreakfast: Boolean(record.automaticBreakfast && manualBreakfasts.has(record.date))});
     if (!exercise && !foods.length && !breakfast) continue;
     const previous = energyDays.get(record.date) ?? {workout: 0, intake: 0, meals: 0};
