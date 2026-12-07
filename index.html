@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-07-unified-buttons">
+<meta name="app-revision" content="2026-12-07-golf-history-sources">
 <style>
 @layer diaryLayout {
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
@@ -6472,28 +6472,64 @@ function golfResultHistoryButton(label) {
   return button;
 }
 
+function golfRankFromText(value, completed = false) {
+  const text = String(value ?? '').normalize('NFKC');
+  if (/목표|취소|미완료|기대|예상|되면|하면|이면|할\s*(?:거|예정)|하고\s*싶/u.test(text)) return null;
+  const result = /경기\s*결과|순위\s*[:：]|완료|했(?:어|다|음|습니다)|기록했|달성|이번\s*결과/u.test(text);
+  if ((!completed && !result && /예정|약속|예약/u.test(text)) ||
+      /연속\s*[1-4일이삼사]\s*(?:등|위)(?!\s*(?:했|달성))/u.test(text)) return null;
+  const rankPattern = /(?<!\d)([1-4일이삼사])\s*(?:등|위)(?![\d]|급|권|험|치|원|\s*(?:분|목표|에게|을\s*목표))/gu;
+  const own = /(?:내\s*(?:순위\s*[:：]?|가)|본인\s*(?:순위\s*[:：]?)?)\s*([1-4일이삼사])\s*(?:등|위)(?![\d]|급|권|험|치|원)/u.exec(text);
+  const ranks = [...text.matchAll(rankPattern)];
+  const rank = own?.[1] ?? (ranks.length === 1 ? ranks[0][1] : null);
+  return rank === null ? null : ({일: 1, 이: 2, 삼: 3, 사: 4}[rank] ?? Number(rank));
+}
+
 function renderGolfResultHistory(records) {
   const today = todayDate();
-  const rows = [];
+  const candidates = [];
+  const acceptsDay = day => validScheduleDate(day) && day <= today;
   for (const record of records) {
-    if (record.referenceOnly || !validScheduleDate(record.date) || record.date > today) continue;
-    const text = record.memo.normalize('NFKC');
-    let rank = validGolf(record.golf) ? record.golf.myRank : null;
-    if (rank === null && (record.category === '스크린골프' || screenGolfContext(text)) &&
-        !validCardUse(record.cardUse) && !record.diaryAppointment && !fieldGolfContext(text) &&
-        !/예정|약속|예약|목표|연속|이면|하면|취소/u.test(text)) {
-      const own = /(?:내\s*순위\s*[:：]?\s*|내가\s*)([1-4])\s*등/u.exec(text);
-      const ranks = [...text.matchAll(/(?<!\d)([1-4])\s*등(?!\s*분)/gu)];
-      rank = own?.[1] ?? (ranks.length === 1 ? ranks[0][1] : null);
+    if (record.referenceOnly || !acceptsDay(record.date)) continue;
+    if (validGolf(record.golf)) {
+      candidates.push({date: record.date, rank: record.golf.myRank, time: record.golf.start, id: record.id, priority: 0});
+      continue;
     }
-    if (rank !== null) rows.push({record, rank});
+    if (validCardUse(record.cardUse) || ['수입', '지출', '필드골프'].includes(record.category)) continue;
+    const appointment = record.diaryAppointment;
+    const sourceText = record.voiceOriginal || '';
+    if (fieldGolfContext(record.memo) || fieldGolfContext(sourceText)) continue;
+    if (record.category !== '스크린골프' && ![record.memo, sourceText, appointment?.title].some(text => text && screenGolfContext(text))) continue;
+    const rank = golfRankFromText(record.memo) ?? golfRankFromText(sourceText) ?? golfRankFromText(appointment?.title);
+    const date = appointment?.date ?? record.date;
+    if (rank !== null && acceptsDay(date)) {
+      const time = appointment ? normalizedClock(appointment.time) :
+        (record.entryTimeDefault ? '' : recordClock(record));
+      candidates.push({date, rank, time, id: record.id, priority: 1});
+    }
   }
-  rows.sort((a, b) => recordOrder(a.record, b.record));
+  for (const event of calendarEvents) {
+    if (!acceptsDay(event.date) || !isHomeScreenGolf(event)) continue;
+    const rank = golfRankFromText(event.title, Boolean(event.completedAt)) ??
+      golfRankFromText(event.supplies, Boolean(event.completedAt));
+    if (rank !== null) {
+      candidates.push({date: event.date, rank, time: normalizedClock(event.time), id: event.diarySource, priority: 2});
+    }
+  }
+  const rows = [];
+  candidates.sort((a, b) => Number(Boolean(b.time)) - Number(Boolean(a.time)) || a.priority - b.priority);
+  for (const candidate of candidates) {
+    const sameGame = rows.some(row => row.date === candidate.date &&
+      (candidate.id && candidate.id === row.id ||
+        row.rank === candidate.rank && (!row.time || !candidate.time || row.time === candidate.time)));
+    if (!sameGame) rows.push(candidate);
+  }
+  rows.sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
   const list = byId('golf-history-list');
-  list.replaceChildren(...rows.map(({record, rank}) => {
+  list.replaceChildren(...rows.map(({date: day, rank}) => {
     const item = document.createElement('li');
     const date = document.createElement('time');
-    date.dateTime = date.textContent = record.date;
+    date.dateTime = date.textContent = day;
     const position = document.createElement('strong');
     position.textContent = rank + '등';
     item.append(date, position);
@@ -9380,6 +9416,7 @@ function renderCalendar() {
 function refreshSchedule() {
   return withSchedule(state => {
     calendarEvents = state.events;
+    if (byId('golf-history-dialog').open) renderGolfResultHistory(unifiedRecords);
     renderCalendar();
     updateVehiclePlan();
     renderHomeToday();
