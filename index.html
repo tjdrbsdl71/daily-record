@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>나의 일상기록</title>
-<meta name="app-revision" content="2026-12-07-golf-workout">
+<meta name="app-revision" content="2026-12-07-card-golf-payment">
 <style>
 @layer diaryLayout {
 body{font-family:Arial,sans-serif;background:#f4f6fa;margin:0;padding:20px;color:#222}
@@ -1448,7 +1448,7 @@ function analyze(text, recordedCategory = '') {
 }
 
 function recordAmounts(record) {
-  if (record.referenceOnly) return {income: 0, expense: 0};
+  if (record.referenceOnly || record.cardDuplicateOf) return {income: 0, expense: 0};
   if (validFarm(record.farm)) return {income: 0, expense: farmLedgerExpense(record.farm)};
   if (validVehicle(record.vehicle)) return {income: 0, expense: record.vehicle.onlyVehicle ? 0 : vehicleCost(record.vehicle)};
   if (validCardUse(record.cardUse)) return cardCashFlow(record.cardUse);
@@ -1661,6 +1661,7 @@ function readRecords() {
   } catch {
     throw new Error('저장된 기록을 읽을 수 없습니다. 브라우저의 사이트 데이터 설정이나 저장 형식을 확인해 주세요.');
   }
+  const linkedPayments = records.filter(record => validCardUse(record.cardUse));
   const migrated = withIds(records).map(repairNovemberRecord).map(repairSpokenWorkout).map(record => {
     if (!record.referenceOnly && diaryAppointmentTitle(record.memo) === '임신권차장저녁회식' &&
         /(?:12월\s*4일|일정\s*등록)/.test(record.memo)) {
@@ -1692,10 +1693,14 @@ function readRecords() {
     }
     return record;
   }).map(record => {
-    if (record.categoryManual || !['기타', '일상', '지출'].includes(record.category)) return record;
-    const use = cardPaymentFor(record, true);
-    if (!use || records.some(other => sameCardTransaction(record, use, other))) return record;
-    return {...record, cardUse: use, category: '지출'};
+    if (record.cardDuplicateOf || record.categoryManual || !['기타', '일상', '지출', '스크린골프', '골프·훌라', '필드골프'].includes(record.category)) return record;
+    const use = cardPaymentFor(record);
+    if (!use) return record;
+    const duplicate = linkedPayments.find(other => sameCardTransaction(record, use, other));
+    if (duplicate) return {...record, cardDuplicateOf: duplicate.id};
+    const payment = {...record, cardUse: use, category: '지출'};
+    linkedPayments.push(payment);
+    return payment;
   }).map(record => withRecordTimes(placeFutureDiaryNote(record)));
   if (migrated.some((record, index) => record !== records[index])) writeRecords(migrated);
   return migrated;
@@ -2099,8 +2104,9 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
         const candidates = prepareSpeechRecords(draft, editorText, todayDate(), selectedTime);
         if (candidates.length > 1) drafts = candidates.map(({voiceOriginal, ...item}) => item);
       }
+      if (!previousId) for (const item of drafts) autoCardPayment(item);
       if (!previousId) {
-        const result = drafts.find(item => !plannedDiaryAppointment(item, kstStamp(savedAt).day) &&
+        const result = drafts.find(item => !item.cardUse && !plannedDiaryAppointment(item, kstStamp(savedAt).day) &&
           (['훌라', '골프·훌라'].includes(item.category) ||
             (item.category === '스크린골프' || screenGolfContext(item.memo)) &&
             (golfBetResult(item.memo) || /등수|\d+\s*등|손익|내기|게임비|정산|경기\s*결과/u.test(item.memo) ||
@@ -2121,7 +2127,6 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
         return {...item, fitness, category: item.category === '스크린골프' ? '운동' : item.category};
       });
       if (previousId) Object.assign(draft, drafts[0]);
-      if (!previousId) for (const item of drafts) autoCardPayment(item);
       const unique = new Set();
       const pending = drafts.map(item => placeFutureDiaryNote(item, kstStamp(savedAt).day)).filter(item => {
         const identity = JSON.stringify([item.date, voiceMemoKey(item.memo), item.fitness, item.tobacco]);
@@ -2187,6 +2192,7 @@ async function saveEditor({fromVoice = false, rawSpeech = '', priorMemo = '', st
         withWorkoutCalories(draft, records, original);
         const updated = {...original, ...draft};
         if (changedPicker || changedMemo && parsedInputTime) delete updated.entryTimeDefault;
+        if (changedMemo || changedPicker || updated.date !== original.date) delete updated.cardDuplicateOf;
         delete updated.automaticBreakfast;
         if (validGolfOutcome(original.golfOutcome) && original.memo !== draft.memo) {
           const parsed = /(?:수익|손실)\s*([\d,]+)\s*원/u.exec(draft.memo);
@@ -4605,12 +4611,12 @@ function cardDisplayName(use) {
   return quickCardNames[linkedCardId(use)] ?? use?.name ?? '';
 }
 
-function cardPaymentFor(record, shorthandOnly = false) {
+function cardPaymentFor(record) {
   const text = record.memo.normalize('NFKC').trim();
   if (record.referenceOnly || record.cardUse || record.receiptAmount || record.foodItems || record.diaryAppointment ||
       record.golf || record.golfOutcome || record.hula || record.vehicle || record.farm || record.insurance ||
-      record.fitness || screenGolfContext(text) || fieldGolfContext(text) ||
-      /훌라|손익|내기|결제\s*취소|환불|환급|미결제|안\s*샀|안\s*썼|(?:결제|사용)\s*(?:예정|할|안|못)/u.test(text) ||
+      record.fitness || golfBetResult(text) ||
+      /손익|내기|(?:[1-4]|일|이|삼|사)\s*(?:등|위)|결제\s*취소|환불|환급|미결제|안\s*샀|안\s*썼|(?:결제|사용)\s*(?:예정|할|안|못)/u.test(text) ||
       plannedDiaryAppointment(record, todayDate())) return null;
   const names = [...text.matchAll(/(?<![가-힣a-z])(?:KB\s*(?:국민\s*)?카드|국민\s*카드|(?:우리|woori)\s*카드|새마을\s*(?:금고\s*)?(?:체크\s*)?카드|내\s*카드)(?=$|[\s,.:·–—-]|로|로써|에서|에|의|를|가|는)/giu)];
   const ids = new Set(names.map(match => knownCardName(match[0])));
@@ -4625,7 +4631,7 @@ function cardPaymentFor(record, shorthandOnly = false) {
   const shorthand = /^(.*?)\s*(?:₩\s*([\d,]+)|([\d영공일이삼사오육칠팔구천백십억만][\d,\s영공일이삼사오육칠팔구천백십억만]*?)\s*원)[.!。]?$/u.exec(rest);
   const shortMerchant = shorthand?.[1].trim();
   const abbreviated = shortMerchant && !/^(?:로|에서|에|의|를|가|는)(?:\s|$)|한도|잔액|사용\s*합계|누적|받을\s*돈|미수금|예정|결제|사용|구매|지출|₩|\d\s*원/u.test(shortMerchant);
-  if (!abbreviated && (shorthandOnly || !/결제|샀|구매|사용|지출|긁었|쓴|썼/u.test(text))) return null;
+  if (!abbreviated && !/결제|샀|구매|사용|지출|긁었|쓴|썼/u.test(text)) return null;
   const {expense, income} = abbreviated
     ? {expense: parseWon(shorthand[2] ?? shorthand[3]), income: 0} : analyze(text, '지출');
   if (!card || income || !expense) return null;
@@ -4643,10 +4649,11 @@ function autoCardPayment(record) {
 }
 
 function sameCardTransaction(record, use, other) {
-  const time = activityClock(record);
-  return Boolean(other.id !== record.id && time && other.date === record.date &&
-    activityClock(other) === time && linkedCardId(other.cardUse) === use.id &&
-    other.cardUse.amount === use.amount && voiceMemoKey(other.cardUse.merchant) === voiceMemoKey(use.merchant));
+  if (other.id === record.id || other.date !== record.date || linkedCardId(other.cardUse) !== use.id ||
+      other.cardUse.amount !== use.amount || voiceMemoKey(other.cardUse.merchant) !== voiceMemoKey(use.merchant)) return false;
+  const time = golfHistoryRecordTime(record);
+  const otherTime = golfHistoryRecordTime(other);
+  return time && otherTime ? time === otherTime : voiceMemoKey(record.memo) === voiceMemoKey(other.memo);
 }
 
 function linkedCardUses(records) {
@@ -4761,7 +4768,7 @@ function renderCards(records) {
     else labels.push(cardPeriods[card.period] + ' 한도 ' + moneyText(stats.limit) +
       (stats.topup ? ' (충전 ' + moneyText(stats.topup) + ' 포함)' : ''),
       '한도 사용 ' + moneyText(stats.period),
-      '남은 한도 ' + moneyText(Math.max(0, stats.limit - stats.period)) +
+      '남은 한도 ' + moneyText(stats.limit - stats.period) +
       (stats.period > stats.limit ? ' · 초과 ' + moneyText(stats.period - stats.limit) : ''));
     const {due, received} = cardSettlement(uses.filter(record => record.date <= ref));
     if (due) labels.push('받을 돈 ' + moneyText(due), '받은 돈 ' + moneyText(received),
@@ -4800,7 +4807,10 @@ function renderCards(records) {
       usedCell.append(periodUsed);
     }
     if (focusedCard === card.id) toggle.focus({preventScroll: true});
-    row.insertCell().textContent = stats.limit === null ? '—' : moneyText(Math.max(0, stats.limit - stats.period));
+    const balanceCell = row.insertCell();
+    const balance = stats.limit - stats.period;
+    balanceCell.textContent = stats.limit === null ? '—' : moneyText(balance) + (balance < 0 ? ' (초과)' : '');
+    if (stats.limit !== null && balance < 0) balanceCell.className = 'value-debit';
     const cardDetails = () => {
       openAppScreen('cards');
       if (activeAppScreen !== 'cards') return;
@@ -5915,7 +5925,7 @@ function renderUnifiedHome() {
   unifiedCard(root, '카드별 이번 달 사용액·잔여 한도', active.length ? active.map(card => {
     const totals = cardUsageStats(card, now, linkedUses.filter(record => record.cardUse.id === card.id));
     return card.name + ' · 월별 지출 ' + moneyText(totals.month) +
-      (totals.limit ? ' · 잔여 ' + moneyText(Math.max(0, totals.limit - totals.period)) : ' · 적용 한도 없음');
+      (totals.limit ? ' · 잔여 ' + moneyText(totals.limit - totals.period) : ' · 적용 한도 없음');
   }) : ['등록된 카드 없음'], () => openAppScreen('cards'));
   unifiedCard(root, '미수령 보험금', [moneyText(unifiedRecords.reduce((sum, record) => sum + insuranceUnpaid(record), 0))],
     () => openUnifiedDetails('unpaid'));
@@ -6973,6 +6983,11 @@ function batchImportRows(text, today) {
       rows.push({lineIndex, line, error: '예정 날짜와 일정 내용을 확인해 주세요. 예정 항목은 “일정 제목”으로 입력할 수 있습니다.'});
       continue;
     }
+    autoCardPayment(draft);
+    if (draft.cardUse) {
+      rows.push({lineIndex, line, draft});
+      continue;
+    }
     const game = /훌라/u.test(body) ? '훌라' :
       fieldGolfContext(body) ? '필드골프' : screenGolfContext(body) ? '스크린골프' : '';
     const net = batchGameAmount(body);
@@ -7001,7 +7016,6 @@ function batchImportRows(text, today) {
       draft.category = '운동';
       if (draft.fitness.type === '실내자전거') draft.fitness.resistance ??= 8;
     }
-    autoCardPayment(draft);
     rows.push({lineIndex, line, draft});
   }
   return rows;
