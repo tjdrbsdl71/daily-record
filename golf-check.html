@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>스크린골프 조회 진단</title>
+<style>
+body{max-width:42rem;margin:1rem auto;padding:0 1rem;background:#f6f9fc;color:#25394b;font:1rem/1.55 system-ui,sans-serif}
+h1{font-size:1.35rem}button{min-height:42px;margin:0 8px 8px 0;padding:6px 12px;border:1px solid #c8d4df;border-radius:12px;background:#e1eaf2;color:#25394b;font:inherit}
+textarea{box-sizing:border-box;width:100%;min-height:14rem;font: .9rem/1.5 monospace}
+</style>
+<h1>스크린골프 조회 진단</h1>
+<p>평소 앱을 쓰는 휴대폰 브라우저에서 실행해 주세요. 2026년 11월 23일과 12월 2일의 기록·일정에서 순위, 시각, 연결 정보를 읽습니다. 이름, 금액, 메모 원문은 진단 결과에 포함하지 않습니다.</p>
+<button type="button" id="run">이 휴대폰의 저장 데이터 확인</button>
+<button type="button" id="copy" disabled>진단 결과 복사</button>
+<p id="status" role="status"></p>
+<label for="output">진단 결과</label>
+<textarea id="output" readonly></textarea>
+<script>
+'use strict';
+const days = ['2026-11-23', '2026-12-02'];
+const storage = {records: 'daily-record-v1', schedule: 'daily-record-schedule-v1'};
+const button = document.getElementById('run');
+const copy = document.getElementById('copy');
+const status = document.getElementById('status');
+const output = document.getElementById('output');
+
+function readLocal(key) {
+  const raw = localStorage.getItem(key);
+  return raw === null ? null : JSON.parse(raw);
+}
+
+function dateMentions(value) {
+  return days.filter(day => {
+    const [year, month, date] = day.split('-');
+    return new RegExp('(?:' + year + '[. /-]+)?' + Number(month) +
+      '\\s*월\\s*0?' + Number(date) + '\\s*일|' +
+      year + '[. /-]+0?' + Number(month) + '[. /-]+0?' + Number(date) + '(?!\\d)', 'u').test(value);
+  });
+}
+
+function summarizeStoredGolf(records, events) {
+  const identifiers = new Map();
+  function token(value) {
+    if (typeof value !== 'string' || !value) return undefined;
+    if (!identifiers.has(value)) identifiers.set(value, '항목' + (identifiers.size + 1));
+    return identifiers.get(value);
+  }
+  const clock = value => typeof value === 'string' && /^\d{1,2}:\d{2}(?::\d{2})?$/.test(value) ? value : undefined;
+  const day = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
+  const saved = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}[\d:.Z+-]*$/.test(value) ? value : undefined;
+  const rank = value => /^[1-4]$/.test(String(value)) ? String(value) : undefined;
+  const rankFields = value => Object.fromEntries(Object.keys(value ?? {}).filter(key => /^(?:myRank|rank|place|position|ranking|내순위|순위)$/i.test(key))
+    .map(key => [key, rank(value[key]) ?? typeof value[key]]));
+  const safeText = value => {
+    const text = String(value ?? '').normalize('NFKC');
+    return {
+      mentionsDates: dateMentions(text),
+      clocks: Array.from(text.matchAll(/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/g), match => match[0]),
+      ranks: Array.from(text.matchAll(/(?:내\s*순위\s*[:：]?\s*)?[1-4일이삼사]\s*(?:등|위)(?!급|권)/gu), match => match[0]),
+      cues: [...new Set(text.match(/스크린\s*골프|골프존|필드\s*골프|골프|훌라|예정|결과|완료|연속|취소|목표|약속|예약|손익/gu) ?? [])],
+    };
+  };
+  function inspect(item, source, linked = false) {
+    if (!item || typeof item !== 'object') return null;
+    const appointment = item.diaryAppointment;
+    const texts = Object.fromEntries(['memo', 'voiceOriginal', 'title', 'supplies'].filter(key => typeof item[key] === 'string' && item[key])
+      .map(key => [key, safeText(item[key])]));
+    if (appointment?.title) texts.appointmentTitle = safeText(appointment.title);
+    const dates = [item.date, item.eventDate, item.activityDate, item.gameDate, appointment?.date];
+    if (!linked && !dates.some(value => days.includes(value)) &&
+        !Object.values(texts).some(({mentionsDates}) => mentionsDates.length)) return null;
+    const nearbyGolf = Boolean(item.golf || item.golfOutcome || /^골프|스크린\s*골프/.test(item.category ?? '') ||
+      item.kind === 'golf-plan' || Object.values(texts).some(info => info.cues.some(cue => /골프/.test(cue))));
+    if (!linked && !nearbyGolf) return null;
+    return {
+      source, id: token(item.id), link: token(item.golfLink), diarySource: token(item.diarySource),
+      date: day(item.date), eventDate: day(item.eventDate), activityDate: day(item.activityDate),
+      gameDate: day(item.gameDate), time: clock(item.time), eventTime: clock(item.eventTime),
+      entryTimeDefault: Boolean(item.entryTimeDefault), timeManual: Boolean(item.timeManual),
+      defaultActivityTime: clock(item.defaultActivityTime), savedAt: saved(item.createdAt ?? item.savedAt),
+      category: ['스크린골프', '골프·훌라', '필드골프', '일상', '기타', '일정', '지출', '수입', '운동'].includes(item.category) ? item.category : undefined,
+      kind: ['golf-plan', 'personal', 'workout-plan'].includes(item.kind) ? item.kind : undefined,
+      completed: Boolean(item.completedAt),
+      appointment: appointment ? {date: day(appointment.date), time: clock(appointment.time)} : undefined,
+      referenceOnly: Boolean(item.referenceOnly), cardUse: Boolean(item.cardUse),
+      ranks: rankFields(item), golf: item.golf ? {ranks: rankFields(item.golf), start: clock(item.golf.start), end: clock(item.golf.end)} : undefined,
+      golfOutcome: item.golfOutcome ? {ranks: rankFields(item.golfOutcome)} : undefined,
+      texts,
+    };
+  }
+  const sources = [...records.map(item => [item, '기록']), ...events.map(item => [item, '일정'])];
+  const selected = sources.map(([item, source]) => inspect(item, source));
+  const links = new Set(selected.filter(Boolean).flatMap(item => [item.id, item.link, item.diarySource]).filter(Boolean));
+  return sources.map(([item, source], index) => selected[index] ??
+    ([item?.id, item?.diarySource, item?.golfLink].some(id => identifiers.has(id) && links.has(identifiers.get(id))) ?
+      inspect(item, source, true) : null)).filter(Boolean);
+}
+
+button.onclick = async () => {
+  button.disabled = true;
+  copy.disabled = true;
+  status.textContent = '확인 중입니다.';
+  try {
+    const records = readLocal(storage.records);
+    const schedule = readLocal(storage.schedule);
+    const events = Array.isArray(schedule) ? schedule : schedule?.events ?? [];
+    if (records !== null && !Array.isArray(records) || !Array.isArray(events)) throw new Error('저장 형식을 확인할 수 없습니다.');
+    const candidates = summarizeStoredGolf(records ?? [], events);
+    let revision = '확인할 수 없음';
+    try {
+      const response = await fetch('./index.html', {cache: 'no-store', signal: AbortSignal.timeout(7000)});
+      if (response.ok) revision = (await response.text()).match(/name="app-revision" content="([\w-]+)"/)?.[1] ?? revision;
+    } catch { /* Local diagnostics are still available. */ }
+    output.value = JSON.stringify({appRevision: revision, localRecordsPresent: records !== null,
+      localSchedulePresent: schedule !== null, candidateCount: candidates.length, candidates}, null, 2);
+    copy.disabled = false;
+    status.textContent = candidates.length + '건을 찾았습니다. 필요하면 진단 결과를 복사해 채팅에 붙여 넣어 주세요.';
+  } catch {
+    status.textContent = '저장 데이터를 읽을 수 없습니다. 평소 앱을 쓰는 브라우저에서 이 페이지를 열었는지 확인해 주세요.';
+  } finally {
+    button.disabled = false;
+  }
+};
+
+copy.onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(output.value);
+    status.textContent = '진단 결과를 복사했습니다.';
+  } catch {
+    output.focus();
+    output.select();
+    status.textContent = '선택된 진단 결과를 브라우저의 복사 기능으로 복사해 주세요.';
+  }
+};
+</script>
